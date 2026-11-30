@@ -52,11 +52,20 @@ return new class extends Migration
         DB::table('mmm_card_exercises')->insert($rows);
 
         if (DB::getSchemaBuilder()->hasTable('mmm_card_grade_level') && DB::getSchemaBuilder()->hasTable('grade_levels')) {
-            $gradeIds = DB::table('grade_levels')
-                ->get(['id', 'name'])
-                ->filter(fn ($row) => preg_match('/\b(?:class|grade)\s*([5-8])\b/i', (string) $row->name))
+            $grades = DB::table('grade_levels')->get(['id', 'name']);
+            $gradeIds = $grades
+                ->filter(function ($row) {
+                    $name = trim((string) $row->name);
+
+                    return preg_match('/\b(?:class|grade|std\.?|standard)\s*([5-8]|[Vv][Ii]{0,3}|[IVX]{1,4})\b/i', $name) === 1
+                        || preg_match('/^(?:[5-8]|VIII|VII|VI|V)$/i', $name) === 1;
+                })
                 ->pluck('id')
                 ->all();
+            // If names do not match, still attach every grade so students can open the method.
+            if ($gradeIds === []) {
+                $gradeIds = $grades->pluck('id')->all();
+            }
             foreach ($gradeIds as $gradeId) {
                 DB::table('mmm_card_grade_level')->insert([
                     'mmm_card_id' => $cardId,

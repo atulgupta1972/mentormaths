@@ -32,8 +32,13 @@ class MmmCardController extends Controller
             ->orderBy('id');
 
         if ($user->isStudent()) {
+            // Cards with no class ticks are treated as available to every class.
             $cards = $gradeId
-                ? $query->whereHas('gradeLevels', fn ($grades) => $grades->where('grade_levels.id', $gradeId))->get()
+                ? $query->where(function ($cardsQuery) use ($gradeId) {
+                    $cardsQuery
+                        ->whereDoesntHave('gradeLevels')
+                        ->orWhereHas('gradeLevels', fn ($grades) => $grades->where('grade_levels.id', $gradeId));
+                })->get()
                 : collect();
         } else {
             $cards = $query->get();
@@ -118,8 +123,9 @@ class MmmCardController extends Controller
 
         if ($user->isStudent()) {
             $gradeId = $this->activeEnrollment($user)?->grade_level_id;
+            $openToAll = ! $card->gradeLevels()->exists();
             abort_unless(
-                $gradeId && $card->gradeLevels()->where('grade_levels.id', $gradeId)->exists(),
+                $gradeId && ($openToAll || $card->gradeLevels()->where('grade_levels.id', $gradeId)->exists()),
                 404,
             );
         }
