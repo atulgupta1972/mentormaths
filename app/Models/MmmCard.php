@@ -33,6 +33,8 @@ class MmmCard extends Model
 
     public const KIND_SIMPLE_INTEREST = 'simple_interest';
 
+    public const KIND_HCF_LCM_LADDER = 'hcf_lcm_ladder';
+
     protected $fillable = [
         'slug',
         'title',

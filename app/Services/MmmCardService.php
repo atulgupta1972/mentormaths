@@ -286,6 +286,7 @@ class MmmCardService
         $isRatioQuantities = ($answers['mode'] ?? '') === 'ratio_quantities';
         $isSimpleInterest = ($answers['mode'] ?? '') === 'simple_interest';
         $isSimpleInterestPractice = ($answers['mode'] ?? '') === 'simple_interest_practice';
+        $isHcfLcmLadder = ($answers['mode'] ?? '') === 'hcf_lcm_ladder';
 
         return [
             'id' => $exercise->id,
@@ -293,7 +294,7 @@ class MmmCardService
             'is_demo' => (bool) $exercise->is_demo,
             'question_text' => $exercise->question_text,
             'sort_order' => $exercise->sort_order,
-            'play_kind' => $isSimpleInterestPractice ? 'simple_interest_practice' : ($isSimpleInterest ? 'simple_interest' : ($isRatioQuantities ? 'ratio_quantities' : ($isRatioEquation ? 'ratio_equation' : ($isRatio ? 'ratio' : ($isAgeAnswers ? 'age_answers' : ($isAgeTable ? 'age_table' : ($isMakeEquation ? 'make_equation' : ($isFillPage ? 'fill_page' : ($isBalance ? 'balance' : ($isBodmas ? 'bodmas' : ($isCongruence ? 'congruence' : 'table'))))))))))),
+            'play_kind' => $isHcfLcmLadder ? 'hcf_lcm_ladder' : ($isSimpleInterestPractice ? 'simple_interest_practice' : ($isSimpleInterest ? 'simple_interest' : ($isRatioQuantities ? 'ratio_quantities' : ($isRatioEquation ? 'ratio_equation' : ($isRatio ? 'ratio' : ($isAgeAnswers ? 'age_answers' : ($isAgeTable ? 'age_table' : ($isMakeEquation ? 'make_equation' : ($isFillPage ? 'fill_page' : ($isBalance ? 'balance' : ($isBodmas ? 'bodmas' : ($isCongruence ? 'congruence' : 'table')))))))))))),
             'balance' => $isBalance ? ($answers['play'] ?? []) : null,
             'bodmas' => $isBodmas ? ($answers['play'] ?? []) : null,
             'congruence' => $isCongruence ? ($answers['play'] ?? []) : null,
@@ -306,6 +307,7 @@ class MmmCardService
             'ratio_quantities' => $isRatioQuantities ? ($answers['play'] ?? []) : null,
             'simple_interest' => $isSimpleInterest ? ($answers['play'] ?? []) : null,
             'simple_interest_practice' => $isSimpleInterestPractice ? ($answers['play'] ?? []) : null,
+            'hcf_lcm_ladder' => $isHcfLcmLadder ? ($answers['play'] ?? []) : null,
             'uses_variable' => $usesVariable,
             'variable_tip' => $tip,
             // Marks: auto from Total column. Money ratio/conditions: student types the equation.
@@ -364,6 +366,9 @@ class MmmCardService
         }
         if (($expected['mode'] ?? '') === 'simple_interest_practice') {
             return $this->checkSimpleInterestPracticeSubmission($expected, $submission);
+        }
+        if (($expected['mode'] ?? '') === 'hcf_lcm_ladder') {
+            return $this->checkHcfLcmLadderSubmission($expected, $submission);
         }
 
         $schema = $this->schemaForExercise($card, $exercise);
@@ -1892,6 +1897,295 @@ class MmmCardService
      * @param  array<string, mixed>  $submission
      * @return array{ok: bool, cell_results: array<string, bool>, message: string, all_ok?: bool, step_key?: string}
      */
+    /**
+     * Ladder method: divide row by row (any valid common divisor), then No common, HCF, LCM.
+     *
+     * @param  array<string, mixed>  $expected
+     * @param  array<string, mixed>  $submission
+     * @return array{ok: bool, all_ok: bool, cell_results: array<string, bool>, message: string, step_key?: string, next_action?: string}
+     */
+    private function checkHcfLcmLadderSubmission(array $expected, array $submission): array
+    {
+        $play = is_array($expected['play'] ?? null) ? $expected['play'] : [];
+        $check = is_array($expected['check'] ?? null) ? $expected['check'] : [];
+        $numbers = array_values(array_map('intval', is_array($play['numbers'] ?? null) ? $play['numbers'] : []));
+        if (count($numbers) < 2) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => [],
+                'message' => 'This sum is not set up yet.',
+                'step_key' => (string) ($submission['step_key'] ?? ''),
+            ];
+        }
+
+        $a0 = (int) $numbers[0];
+        $b0 = (int) $numbers[1];
+        $wantHcf = array_key_exists('hcf', $check)
+            ? (int) $check['hcf']
+            : $this->gcdInt($a0, $b0);
+        $wantLcm = array_key_exists('lcm', $check)
+            ? (int) $check['lcm']
+            : $this->lcmInt($a0, $b0);
+
+        $stepKey = (string) ($submission['step_key'] ?? '');
+        $values = is_array($submission['values'] ?? null) ? $submission['values'] : [];
+        $rows = $this->parseHcfLcmLadderRows($values['rows'] ?? []);
+
+        if ($stepKey === 'divide') {
+            return $this->checkHcfLcmLadderDivide($a0, $b0, $rows, $play);
+        }
+        if ($stepKey === 'stop') {
+            return $this->checkHcfLcmLadderStop($a0, $b0, $rows, $play);
+        }
+        if ($stepKey === 'hcf') {
+            $got = $values['hcf'] ?? ($submission['value'] ?? null);
+            $ok = $this->integerTokenMatches($wantHcf, $got);
+
+            return [
+                'ok' => $ok,
+                'all_ok' => false,
+                'cell_results' => ['hcf' => $ok],
+                'message' => $ok
+                    ? (string) ($play['hcf_ok'] ?? 'HCF is the product of the left-side divisors.')
+                    : (string) ($play['hcf_miss'] ?? 'HCF = multiply the numbers on the left of the ladder.'),
+                'step_key' => 'hcf',
+                'next_action' => $ok ? 'lcm' : 'hcf',
+            ];
+        }
+        if ($stepKey === 'lcm') {
+            $got = $values['lcm'] ?? ($submission['value'] ?? null);
+            $ok = $this->integerTokenMatches($wantLcm, $got);
+
+            return [
+                'ok' => $ok,
+                'all_ok' => $ok,
+                'cell_results' => ['lcm' => $ok],
+                'message' => $ok
+                    ? (string) ($play['lcm_ok'] ?? 'LCM is every left divisor times the bottom numbers.')
+                    : (string) ($play['lcm_miss'] ?? 'LCM = left divisors × the two numbers at the bottom.'),
+                'step_key' => 'lcm',
+                'next_action' => $ok ? 'done' : 'lcm',
+            ];
+        }
+
+        return [
+            'ok' => false,
+            'all_ok' => false,
+            'cell_results' => [],
+            'message' => 'That step is not on this sum.',
+            'step_key' => $stepKey,
+        ];
+    }
+
+    /**
+     * @param  list<array{d: int, a: int, b: int}>  $rows
+     * @param  array<string, mixed>  $play
+     * @return array{ok: bool, all_ok: bool, cell_results: array<string, bool>, message: string, step_key: string, next_action?: string}
+     */
+    private function checkHcfLcmLadderDivide(int $a0, int $b0, array $rows, array $play): array
+    {
+        if ($rows === []) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['d' => false, 'a' => false, 'b' => false],
+                'message' => (string) ($play['divide_miss'] ?? 'Write a common divisor and both quotients.'),
+                'step_key' => 'divide',
+            ];
+        }
+
+        [$curA, $curB] = $this->hcfLcmLadderPairAfterRows($a0, $b0, array_slice($rows, 0, -1));
+        if ($curA === null) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['d' => false, 'a' => false, 'b' => false],
+                'message' => 'Fix the earlier rows of the ladder first.',
+                'step_key' => 'divide',
+            ];
+        }
+
+        if ($this->gcdInt($curA, $curB) === 1) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['d' => false, 'a' => false, 'b' => false],
+                'message' => (string) ($play['should_stop'] ?? 'These two have no common factor greater than 1. Tap No common.'),
+                'step_key' => 'divide',
+                'next_action' => 'stop',
+            ];
+        }
+
+        $row = $rows[array_key_last($rows)];
+        $d = (int) $row['d'];
+        $qa = (int) $row['a'];
+        $qb = (int) $row['b'];
+
+        $dOk = $d > 1 && $curA % $d === 0 && $curB % $d === 0;
+        $aOk = $dOk && $qa === intdiv($curA, $d);
+        $bOk = $dOk && $qb === intdiv($curB, $d);
+        $ok = $dOk && $aOk && $bOk;
+
+        $cells = ['d' => $dOk, 'a' => $aOk, 'b' => $bOk];
+        if ($ok) {
+            $nextA = $qa;
+            $nextB = $qb;
+            $next = $this->gcdInt($nextA, $nextB) === 1 ? 'stop' : 'divide';
+
+            return [
+                'ok' => true,
+                'all_ok' => false,
+                'cell_results' => $cells,
+                'message' => (string) ($play['divide_ok'] ?? 'That row is right. Continue the ladder.'),
+                'step_key' => 'divide',
+                'next_action' => $next,
+            ];
+        }
+
+        $message = (string) ($play['divide_miss'] ?? 'Use a common factor of both numbers, then write both quotients.');
+        if ($d > 1 && (! $dOk)) {
+            $message = (string) ($play['bad_divisor'] ?? 'That number does not divide both. Try a common factor.');
+        } elseif ($dOk && (! $aOk || ! $bOk)) {
+            $message = (string) ($play['bad_quotients'] ?? 'Divisor is fine. Check both quotients: number ÷ divisor.');
+        }
+
+        return [
+            'ok' => false,
+            'all_ok' => false,
+            'cell_results' => $cells,
+            'message' => $message,
+            'step_key' => 'divide',
+        ];
+    }
+
+    /**
+     * @param  list<array{d: int, a: int, b: int}>  $rows
+     * @param  array<string, mixed>  $play
+     * @return array{ok: bool, all_ok: bool, cell_results: array<string, bool>, message: string, step_key: string, next_action?: string}
+     */
+    private function checkHcfLcmLadderStop(int $a0, int $b0, array $rows, array $play): array
+    {
+        [$curA, $curB] = $this->hcfLcmLadderPairAfterRows($a0, $b0, $rows);
+        if ($curA === null) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['stop' => false],
+                'message' => 'Complete the divide rows first.',
+                'step_key' => 'stop',
+            ];
+        }
+
+        $ok = $this->gcdInt($curA, $curB) === 1;
+        if (! $ok && $rows === [] && $this->gcdInt($a0, $b0) > 1) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['stop' => false],
+                'message' => (string) ($play['early_stop'] ?? 'They still share a common factor. Divide once more.'),
+                'step_key' => 'stop',
+                'next_action' => 'divide',
+            ];
+        }
+        if (! $ok) {
+            return [
+                'ok' => false,
+                'all_ok' => false,
+                'cell_results' => ['stop' => false],
+                'message' => (string) ($play['early_stop'] ?? 'They still share a common factor. Divide once more.'),
+                'step_key' => 'stop',
+                'next_action' => 'divide',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'all_ok' => false,
+            'cell_results' => ['stop' => true],
+            'message' => (string) ($play['stop_ok'] ?? 'No common factor left. Now find HCF from the left side.'),
+            'step_key' => 'stop',
+            'next_action' => 'hcf',
+        ];
+    }
+
+    /**
+     * @param  mixed  $raw
+     * @return list<array{d: int, a: int, b: int}>
+     */
+    private function parseHcfLcmLadderRows(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+        $rows = [];
+        foreach ($raw as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $d = $this->normalizeNumber($row['d'] ?? null);
+            $a = $this->normalizeNumber($row['a'] ?? null);
+            $b = $this->normalizeNumber($row['b'] ?? null);
+            if ($d === null || $a === null || $b === null) {
+                continue;
+            }
+            $rows[] = [
+                'd' => (int) $d,
+                'a' => (int) $a,
+                'b' => (int) $b,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  list<array{d: int, a: int, b: int}>  $rows
+     * @return array{0: ?int, 1: ?int}
+     */
+    private function hcfLcmLadderPairAfterRows(int $a0, int $b0, array $rows): array
+    {
+        $a = $a0;
+        $b = $b0;
+        foreach ($rows as $row) {
+            $d = (int) $row['d'];
+            if ($d <= 1 || $a % $d !== 0 || $b % $d !== 0) {
+                return [null, null];
+            }
+            if ((int) $row['a'] !== intdiv($a, $d) || (int) $row['b'] !== intdiv($b, $d)) {
+                return [null, null];
+            }
+            $a = (int) $row['a'];
+            $b = (int) $row['b'];
+        }
+
+        return [$a, $b];
+    }
+
+    private function gcdInt(int $a, int $b): int
+    {
+        $a = abs($a);
+        $b = abs($b);
+        while ($b !== 0) {
+            $t = $b;
+            $b = $a % $b;
+            $a = $t;
+        }
+
+        return $a;
+    }
+
+    private function lcmInt(int $a, int $b): int
+    {
+        $a = abs($a);
+        $b = abs($b);
+        if ($a === 0 || $b === 0) {
+            return 0;
+        }
+
+        return intdiv($a, $this->gcdInt($a, $b)) * $b;
+    }
+
     private function checkBodmasSubmission(array $expected, array $submission): array
     {
         $check = is_array($expected['check'] ?? null) ? $expected['check'] : [];
