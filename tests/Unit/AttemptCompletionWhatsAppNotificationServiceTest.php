@@ -41,9 +41,11 @@ class AttemptCompletionWhatsAppNotificationServiceTest extends TestCase
             ],
         ], 'https://mentormaths.in/dashboard');
 
-        $this->assertStringContainsString("Vishvesh finished Test T1.\nChapter Test\nChapter: Fractions\nScore: 60% (3/5)", $message);
-        $this->assertStringContainsString("Wrong sums:\nQ2 · Like fractions — Wrong answer\nQ5 · Unlike fractions — Wrong answer", $message);
-        $this->assertStringContainsString("View details:\nhttps://mentormaths.in/dashboard", $message);
+        $this->assertStringContainsString('Result: Vishvesh finished Test T1.', $message);
+        $this->assertStringContainsString('Details: Chapter Test · Chapter: Fractions', $message);
+        $this->assertStringContainsString('Score: 60% (3/5)', $message);
+        $this->assertStringContainsString('Wrong sums: Q2 · Like fractions — Wrong answer | Q5 · Unlike fractions — Wrong answer', $message);
+        $this->assertStringContainsString("View the student page here:\nhttps://mentormaths.in/dashboard", $message);
     }
 
     public function test_completion_parameters_are_single_lines_for_template(): void
@@ -66,18 +68,18 @@ class AttemptCompletionWhatsAppNotificationServiceTest extends TestCase
             ],
         ], 'https://mentormaths.in/dashboard');
 
-        $this->assertCount(9, $params);
+        $this->assertCount(6, $params);
         $this->assertSame('VISHVESH finished Test BF7223.', $params[0]);
-        $this->assertSame('Achiever', $params[1]);
-        $this->assertSame('Chapter: Operations with Integers', $params[2]);
-        $this->assertSame('80% (12/15)', $params[3]);
-        $this->assertStringContainsString('First try correct: 12', $params[4]);
-        $this->assertStringContainsString('Q2', $params[5]);
-        $this->assertSame('https://mentormaths.in/dashboard', $params[8]);
+        $this->assertSame('Achiever · Chapter: Operations with Integers', $params[1]);
+        $this->assertSame('80% (12/15)', $params[2]);
+        $this->assertStringContainsString('First try correct: 12', $params[3]);
+        $this->assertStringContainsString('Q2', $params[4]);
+        $this->assertStringContainsString('Q11', $params[4]);
+        $this->assertSame('https://mentormaths.in/dashboard', $params[5]);
 
         $template = WhatsAppTemplateBuilder::forAttemptCompletion($params);
         $this->assertSame('mentor_maths_completed', $template['name']);
-        $this->assertCount(9, $template['components'][0]['parameters']);
+        $this->assertCount(6, $template['components'][0]['parameters']);
     }
 
     public function test_notifications_go_to_mentor_and_notify_parents_without_duplicates(): void

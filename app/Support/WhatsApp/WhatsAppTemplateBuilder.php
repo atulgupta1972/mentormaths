@@ -49,7 +49,8 @@ class WhatsAppTemplateBuilder
     }
 
     /**
-     * Nine single-line values for mentor_maths_completed. Line breaks live in that template.
+     * Six single-line values for mentor_maths_completed. Line breaks live in that template.
+     * Kept to 6 vars so Meta accepts the template length-to-variable ratio.
      *
      * @param  list<string>  $parameters
      * @return array{name: string, language: string, components: list<array<string, mixed>>}
@@ -62,7 +63,7 @@ class WhatsAppTemplateBuilder
                 config('whatsapp.templates.completion_name', 'mentor_maths_completed'),
             ),
             $parameters,
-            9,
+            6,
         );
     }
 

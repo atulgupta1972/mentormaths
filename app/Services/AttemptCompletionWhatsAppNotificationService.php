@@ -53,6 +53,9 @@ class AttemptCompletionWhatsAppNotificationService
         $headline = "{$studentName} finished {$kind}".($setCode !== '' ? " {$setCode}" : '').'.';
         $scoreLabel = (string) ($summary['score_label'] ?? '—');
 
+        $detailParts = array_values(array_filter([$tier, $scope], fn ($part) => $part !== ''));
+        $details = $detailParts !== [] ? implode(' · ', $detailParts) : '—';
+
         $guidedLine = '—';
         if (! empty($summary['is_guided'])) {
             $firstTry = (int) ($summary['first_try_correct'] ?? 0);
@@ -62,20 +65,16 @@ class AttemptCompletionWhatsAppNotificationService
         }
 
         $wrongLines = $this->wrongSumLines($summary['wrong_questions'] ?? []);
-        if ($wrongLines === []) {
-            $wrongLines = ['none'];
-        }
-        $wrongFitted = $this->fitLines($wrongLines, 3);
+        $wrongText = $wrongLines === []
+            ? 'none'
+            : implode(' | ', array_slice($wrongLines, 0, 4)).(count($wrongLines) > 4 ? ' | … and '.(count($wrongLines) - 4).' more' : '');
 
         return [
             WhatsAppTemplateBuilder::singleLine($headline),
-            WhatsAppTemplateBuilder::singleLine($tier !== '' ? $tier : '—'),
-            WhatsAppTemplateBuilder::singleLine($scope !== '' ? $scope : '—'),
+            WhatsAppTemplateBuilder::singleLine($details),
             WhatsAppTemplateBuilder::singleLine($scoreLabel),
             WhatsAppTemplateBuilder::singleLine($guidedLine),
-            $wrongFitted[0],
-            $wrongFitted[1],
-            $wrongFitted[2],
+            WhatsAppTemplateBuilder::singleLine($wrongText),
             WhatsAppTemplateBuilder::singleLine($dashboard),
         ];
     }
@@ -90,39 +89,25 @@ class AttemptCompletionWhatsAppNotificationService
         $lines = [
             'Hello, this is Mentor Maths.',
             '',
-            $params[0],
+            'A student has just finished a test or practice set on Mentor Maths.',
+            '',
+            'Result: '.$params[0],
+            'Details: '.$params[1],
+            'Score: '.$params[2],
         ];
 
-        if ($params[1] !== '—') {
-            $lines[] = $params[1];
-        }
-        if ($params[2] !== '—') {
-            $lines[] = $params[2];
-        }
-
-        $lines[] = 'Score: '.$params[3];
-
-        if ($params[4] !== '—') {
-            $lines[] = $params[4];
+        if ($params[3] !== '—') {
+            $lines[] = 'Practice notes: '.$params[3];
         }
 
         $lines[] = '';
-        $lines[] = 'Wrong sums:';
-        if ($params[5] === 'none' && $params[6] === '—' && $params[7] === '—') {
-            $lines[] = 'none';
-        } else {
-            foreach ([$params[5], $params[6], $params[7]] as $wrong) {
-                if ($wrong !== '—') {
-                    $lines[] = $wrong;
-                }
-            }
-        }
-
+        $lines[] = 'Wrong sums: '.$params[4];
         $lines[] = '';
-        $lines[] = 'View details:';
-        $lines[] = $params[8];
+        $lines[] = 'View the student page here:';
+        $lines[] = $params[5];
         $lines[] = '';
-        $lines[] = 'Thank you.';
+        $lines[] = 'Thank you for supporting their learning.';
+        $lines[] = 'Mentor Maths';
 
         return implode("\n", $lines);
     }
@@ -205,29 +190,4 @@ class AttemptCompletionWhatsAppNotificationService
         return $lines;
     }
 
-    /**
-     * @param  list<string>  $lines
-     * @return list<string>
-     */
-    private function fitLines(array $lines, int $size): array
-    {
-        $lines = array_values(array_map(
-            fn ($line) => WhatsAppTemplateBuilder::singleLine((string) $line),
-            $lines,
-        ));
-
-        if (count($lines) > $size) {
-            $head = array_slice($lines, 0, $size - 1);
-            $extra = count($lines) - ($size - 1);
-            $head[] = WhatsAppTemplateBuilder::singleLine('… and '.$extra.' more');
-
-            return $head;
-        }
-
-        while (count($lines) < $size) {
-            $lines[] = '—';
-        }
-
-        return $lines;
-    }
 }

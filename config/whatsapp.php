@@ -41,7 +41,7 @@ return [
         // Utility template whose body already contains the paragraph breaks.
         // Each of the 10 variables is one line. See mentor_maths_progress.
         'progress_report_name' => env('WHATSAPP_TEMPLATE_PROGRESS_REPORT', 'mentor_maths_progress'),
-        // Test/practice completion — 9 body variables; line breaks live in the template.
+        // Test/practice completion — 6 body variables; line breaks live in the template.
         'completion_name' => env('WHATSAPP_TEMPLATE_ASSIGNMENT_COMPLETED', 'mentor_maths_completed'),
         'names' => [
             'progress_summary' => env('WHATSAPP_TEMPLATE_PROGRESS_SUMMARY', env('WHATSAPP_TEMPLATE_NAME', 'mentor_maths_update')),
