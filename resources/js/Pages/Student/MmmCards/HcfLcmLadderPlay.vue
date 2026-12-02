@@ -1,7 +1,7 @@
 <script setup>
 import SeriesFinished from '@/Pages/Student/MmmCards/SeriesFinished.vue';
 import axios from 'axios';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 
 const props = defineProps({
     exercise: { type: Object, required: true },
@@ -29,6 +29,7 @@ const message = ref('');
 const stepOk = ref(false);
 const submitting = ref(false);
 const allCorrect = ref(false);
+const divisorInput = ref(null);
 
 const canGoNext = computed(() => {
     const total = Number(props.card?.exercises_total ?? 0);
@@ -113,53 +114,111 @@ const payloadRows = (includeDraft) => {
 
 const canCheckDivide = computed(() => (
     phase.value === 'divide'
-    && ! submitting.value
     && ! allCorrect.value
     && cleanNum(draft.d) !== ''
     && cleanNum(draft.a) !== ''
     && cleanNum(draft.b) !== ''
 ));
 
+const gcd = (a, b) => {
+    let x = Math.abs(Number(a) || 0);
+    let y = Math.abs(Number(b) || 0);
+    while (y) {
+        const t = y;
+        y = x % y;
+        x = t;
+    }
+
+    return x;
+};
+
+const focusNextDivisor = () => {
+    nextTick(() => {
+        divisorInput.value?.focus?.();
+    });
+};
+
 const checkDivide = async () => {
-    if (! canCheckDivide.value) {
+    if (phase.value !== 'divide' || allCorrect.value) {
         return;
     }
+    const d = Number(cleanNum(draft.d));
+    const a = Number(cleanNum(draft.a));
+    const b = Number(cleanNum(draft.b));
+    if (! cleanNum(draft.d) || ! cleanNum(draft.a) || ! cleanNum(draft.b)) {
+        message.value = 'Fill the divisor and both quotients, then check the row.';
+        stepOk.value = false;
+        return;
+    }
+
+    const [curA, curB] = bottomPair.value;
+    const dOk = Number.isInteger(d) && d > 1 && curA % d === 0 && curB % d === 0;
+    const aOk = dOk && a === curA / d;
+    const bOk = dOk && b === curB / d;
+    if (! dOk || ! aOk || ! bOk) {
+        cellResults.value = { d: dOk, a: aOk, b: bOk };
+        stepOk.value = false;
+        message.value = ! dOk
+            ? 'That number does not divide both. Try a common factor.'
+            : 'Divisor is fine. Check both quotients: number ÷ divisor.';
+        return;
+    }
+
+    const snapshot = doneRows.value.map((row) => ({ ...row }));
+    doneRows.value = [...doneRows.value, { d, a, b }];
+    draft.d = '';
+    draft.a = '';
+    draft.b = '';
+    cellResults.value = {};
+    const nextPair = [a, b];
+    const stopNow = gcd(nextPair[0], nextPair[1]) === 1;
+    phase.value = stopNow ? 'stop' : 'divide';
+    stepOk.value = true;
+    message.value = stopNow
+        ? 'That row is right. No common factor left — tap No common.'
+        : `That row is right. Now divide ${nextPair[0]} and ${nextPair[1]}.`;
+    if (! stopNow) {
+        focusNextDivisor();
+    }
+
     submitting.value = true;
-    message.value = '';
-    stepOk.value = false;
     try {
         const { data } = await axios.post(props.check_url, {
             exercise_id: props.exercise.id,
             step_key: 'divide',
-            values: { rows: payloadRows(true) },
+            values: { rows: [...snapshot.map((row) => ({
+                d: String(row.d),
+                a: String(row.a),
+                b: String(row.b),
+            })), { d: String(d), a: String(a), b: String(b) }] },
         }, {
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         });
-        cellResults.value = data.cell_results || {};
-        message.value = data.message || '';
-        stepOk.value = !! data.ok;
-        if (data.ok) {
-            doneRows.value = [
-                ...doneRows.value,
-                {
-                    d: Number(cleanNum(draft.d)),
-                    a: Number(cleanNum(draft.a)),
-                    b: Number(cleanNum(draft.b)),
-                },
-            ];
-            draft.d = '';
-            draft.a = '';
-            draft.b = '';
-            cellResults.value = {};
+        const stillThisRow = doneRows.value.length === snapshot.length + 1
+            && Number(doneRows.value[doneRows.value.length - 1]?.d) === d
+            && Number(doneRows.value[doneRows.value.length - 1]?.a) === a
+            && Number(doneRows.value[doneRows.value.length - 1]?.b) === b;
+        if (data && data.ok === false && stillThisRow && phase.value === 'divide') {
+            doneRows.value = snapshot;
+            draft.d = String(d);
+            draft.a = String(a);
+            draft.b = String(b);
+            cellResults.value = data.cell_results || { d: false, a: false, b: false };
+            message.value = data.message || 'Check this row again.';
+            stepOk.value = false;
+            return;
+        }
+        if (data && data.ok && stillThisRow) {
+            message.value = data.message || message.value;
             if (data.next_action === 'stop') {
                 phase.value = 'stop';
             }
-        } else if (data.next_action === 'stop') {
-            phase.value = 'stop';
         }
     } catch (e) {
-        message.value = e?.response?.data?.message || 'Could not check this row. Try again.';
-        stepOk.value = false;
+        if (! message.value) {
+            message.value = e?.response?.data?.message
+                || 'This row is saved on the ladder. Continue with the next row.';
+        }
     } finally {
         submitting.value = false;
     }
@@ -302,9 +361,14 @@ const promptText = computed(() => {
 
                 <div
                     v-if="phase === 'divide'"
-                    class="flex items-center gap-3 border-t-2 border-dashed border-teal-400 py-2"
+                    class="border-t-2 border-dashed border-teal-400 py-2"
                 >
+                    <p class="mb-2 text-center text-[11px] font-extrabold uppercase tracking-wide text-teal-800">
+                        {{ doneRows.length ? `Next row — divide ${bottomPair[0]} and ${bottomPair[1]}` : 'First row' }}
+                    </p>
+                    <div class="flex items-center gap-3">
                     <input
+                        ref="divisorInput"
                         v-model="draft.d"
                         type="text"
                         inputmode="numeric"
@@ -338,6 +402,7 @@ const promptText = computed(() => {
                         autocomplete="off"
                         @keyup.enter="checkDivide"
                     >
+                    </div>
                 </div>
 
                 <div
@@ -353,6 +418,13 @@ const promptText = computed(() => {
             v-if="!allCorrect"
             class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3"
         >
+            <p
+                v-if="message"
+                class="rounded-md px-3 py-2 text-sm font-medium"
+                :class="stepOk ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'"
+            >
+                {{ message }}
+            </p>
             <p class="text-sm font-semibold leading-relaxed text-slate-800">
                 {{ promptText }}
             </p>
@@ -457,14 +529,6 @@ const promptText = computed(() => {
                 Start again
             </button>
         </div>
-
-        <p
-            v-if="message && !allCorrect"
-            class="rounded-md px-3 py-2 text-sm font-medium"
-            :class="stepOk ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'"
-        >
-            {{ message }}
-        </p>
 
         <div
             v-if="allCorrect"
