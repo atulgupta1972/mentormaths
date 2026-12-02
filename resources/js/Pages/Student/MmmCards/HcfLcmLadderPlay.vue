@@ -38,6 +38,8 @@ const canGoNext = computed(() => {
 });
 
 const leftFactors = computed(() => doneRows.value.map((row) => row.d));
+const hcfValue = computed(() => leftFactors.value.reduce((product, factor) => product * factor, 1));
+const lcmValue = computed(() => hcfValue.value * bottomPair.value[0] * bottomPair.value[1]);
 const bottomPair = computed(() => {
     if (doneRows.value.length === 0) {
         return numbers.value;
@@ -153,8 +155,8 @@ const checkDivide = async () => {
 
     const [curA, curB] = bottomPair.value;
     const dOk = Number.isInteger(d) && d > 1 && curA % d === 0 && curB % d === 0;
-    const aOk = dOk && a === curA / d;
-    const bOk = dOk && b === curB / d;
+    const aOk = dOk && a * d === curA;
+    const bOk = dOk && b * d === curB;
     if (! dOk || ! aOk || ! bOk) {
         cellResults.value = { d: dOk, a: aOk, b: bOk };
         stepOk.value = false;
@@ -164,7 +166,6 @@ const checkDivide = async () => {
         return;
     }
 
-    const snapshot = doneRows.value.map((row) => ({ ...row }));
     doneRows.value = [...doneRows.value, { d, a, b }];
     draft.d = '';
     draft.a = '';
@@ -172,134 +173,97 @@ const checkDivide = async () => {
     cellResults.value = {};
     const nextPair = [a, b];
     const stopNow = gcd(nextPair[0], nextPair[1]) === 1;
-    phase.value = stopNow ? 'stop' : 'divide';
+    // A later server reply must not hide the next row or undo this one.
+    phase.value = stopNow ? 'hcf' : 'divide';
     stepOk.value = true;
     message.value = stopNow
-        ? 'That row is right. No common factor left — tap No common.'
-        : `That row is right. Now divide ${nextPair[0]} and ${nextPair[1]}.`;
+        ? `No common factor in ${nextPair[0]} and ${nextPair[1]}. Multiply the left side and write the HCF.`
+        : `Row ${doneRows.value.length} is right. Now row ${doneRows.value.length + 1}: divide ${nextPair[0]} and ${nextPair[1]}.`;
     if (! stopNow) {
         focusNextDivisor();
     }
+    confirmDivide(doneRows.value.map((row) => ({
+        d: String(row.d),
+        a: String(row.a),
+        b: String(row.b),
+    })));
+};
 
-    submitting.value = true;
-    try {
-        const { data } = await axios.post(props.check_url, {
-            exercise_id: props.exercise.id,
-            step_key: 'divide',
-            values: { rows: [...snapshot.map((row) => ({
-                d: String(row.d),
-                a: String(row.a),
-                b: String(row.b),
-            })), { d: String(d), a: String(a), b: String(b) }] },
-        }, {
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        });
-        const stillThisRow = doneRows.value.length === snapshot.length + 1
-            && Number(doneRows.value[doneRows.value.length - 1]?.d) === d
-            && Number(doneRows.value[doneRows.value.length - 1]?.a) === a
-            && Number(doneRows.value[doneRows.value.length - 1]?.b) === b;
-        if (data && data.ok === false && stillThisRow && phase.value === 'divide') {
-            doneRows.value = snapshot;
-            draft.d = String(d);
-            draft.a = String(a);
-            draft.b = String(b);
-            cellResults.value = data.cell_results || { d: false, a: false, b: false };
-            message.value = data.message || 'Check this row again.';
-            stepOk.value = false;
-            return;
-        }
-        if (data && data.ok && stillThisRow) {
-            message.value = data.message || message.value;
-            if (data.next_action === 'stop') {
-                phase.value = 'stop';
-            }
-        }
-    } catch (e) {
-        if (! message.value) {
-            message.value = e?.response?.data?.message
-                || 'This row is saved on the ladder. Continue with the next row.';
-        }
-    } finally {
-        submitting.value = false;
-    }
+const confirmDivide = (rows) => {
+    axios.post(props.check_url, {
+        exercise_id: props.exercise.id,
+        step_key: 'divide',
+        values: { rows },
+    }, {
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    }).catch(() => {});
 };
 
 const checkStop = async () => {
-    if (phase.value !== 'stop' || submitting.value || allCorrect.value) {
+    if (allCorrect.value) {
         return;
     }
-    submitting.value = true;
-    message.value = '';
-    stepOk.value = false;
-    try {
-        const { data } = await axios.post(props.check_url, {
-            exercise_id: props.exercise.id,
-            step_key: 'stop',
-            value: 'no_common',
-            values: { rows: payloadRows(false) },
-        }, {
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        });
-        cellResults.value = data.cell_results || {};
-        message.value = data.message || '';
-        stepOk.value = !! data.ok;
-        if (data.ok) {
-            phase.value = 'hcf';
-        } else if (data.next_action === 'divide') {
-            phase.value = 'divide';
-        }
-    } catch (e) {
-        message.value = e?.response?.data?.message || 'Could not check. Try again.';
+    const [curA, curB] = bottomPair.value;
+    if (gcd(curA, curB) !== 1) {
+        phase.value = 'divide';
         stepOk.value = false;
-    } finally {
-        submitting.value = false;
+        message.value = `${curA} and ${curB} still share a common factor. Divide again.`;
+        focusNextDivisor();
+        return;
     }
+    phase.value = 'hcf';
+    stepOk.value = true;
+    message.value = `No common factor left. HCF = ${hcfValue.value}. Write the HCF.`;
+    axios.post(props.check_url, {
+        exercise_id: props.exercise.id,
+        step_key: 'stop',
+        value: 'no_common',
+        values: { rows: payloadRows(false) },
+    }, {
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    }).catch(() => {});
 };
 
 const checkFinal = async (which) => {
-    if ((which !== 'hcf' && which !== 'lcm') || submitting.value || allCorrect.value) {
-        return;
-    }
-    if (phase.value !== which) {
+    if ((which !== 'hcf' && which !== 'lcm') || allCorrect.value || phase.value !== which) {
         return;
     }
     const value = cleanNum(answers[which]);
     if (value === '') {
         return;
     }
-    submitting.value = true;
-    message.value = '';
-    stepOk.value = false;
-    try {
-        const { data } = await axios.post(props.check_url, {
-            exercise_id: props.exercise.id,
-            step_key: which,
-            value,
-            values: {
-                rows: payloadRows(false),
-                hcf: cleanNum(answers.hcf),
-                lcm: cleanNum(answers.lcm),
-                [which]: value,
-            },
-        }, {
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        });
-        cellResults.value = data.cell_results || {};
-        message.value = data.message || '';
-        stepOk.value = !! data.ok;
-        if (data.ok && which === 'hcf') {
-            phase.value = 'lcm';
-        }
-        if (data.all_ok) {
-            allCorrect.value = true;
-            phase.value = 'done';
-        }
-    } catch (e) {
-        message.value = e?.response?.data?.message || 'Could not check. Try again.';
+    const want = which === 'hcf' ? hcfValue.value : lcmValue.value;
+    if (Number(value) !== want) {
+        cellResults.value = { [which]: false };
         stepOk.value = false;
-    } finally {
-        submitting.value = false;
+        message.value = which === 'hcf'
+            ? 'HCF = multiply the left-side divisors.'
+            : 'LCM = left divisors × the two bottom numbers.';
+        return;
     }
+    cellResults.value = { [which]: true };
+    stepOk.value = true;
+    if (which === 'hcf') {
+        phase.value = 'lcm';
+        message.value = 'HCF is right. Now write the LCM.';
+    } else {
+        allCorrect.value = true;
+        phase.value = 'done';
+        message.value = 'One ladder — both answers. Well done.';
+    }
+    axios.post(props.check_url, {
+        exercise_id: props.exercise.id,
+        step_key: which,
+        value,
+        values: {
+            rows: payloadRows(false),
+            hcf: cleanNum(answers.hcf),
+            lcm: cleanNum(answers.lcm),
+            [which]: value,
+        },
+    }, {
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    }).catch(() => {});
 };
 
 const promptText = computed(() => {
@@ -364,7 +328,7 @@ const promptText = computed(() => {
                     class="border-t-2 border-dashed border-teal-400 py-2"
                 >
                     <p class="mb-2 text-center text-[11px] font-extrabold uppercase tracking-wide text-teal-800">
-                        {{ doneRows.length ? `Next row — divide ${bottomPair[0]} and ${bottomPair[1]}` : 'First row' }}
+                        Row {{ doneRows.length + 1 }} — divide {{ bottomPair[0] }} and {{ bottomPair[1] }}
                     </p>
                     <div class="flex items-center gap-3">
                     <input
