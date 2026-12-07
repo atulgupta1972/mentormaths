@@ -61,7 +61,7 @@ const contactFields = computed(() => {
             name: props.student.parent1_name,
             mobile: props.student.parent1_mobile,
             notify: props.student.notify_parent1_mobile ?? true,
-            required: true,
+            required: props.student.enrollment_source !== 'coaching',
             badge: props.mentor?.type === 'parent1' ? 'Mentor for test WhatsApp' : null,
         },
         {
@@ -88,7 +88,7 @@ const contactFields = computed(() => {
             notifyLocked: true,
             required: true,
             badge: 'Coaching mentor — do not use business WhatsApp number',
-            hint: 'Changing this updates the coaching teacher for every student mapped to them.',
+            hint: 'Changing this updates the coaching teacher for every student mapped to them. Parent 1/2 numbers stay separate.',
         });
     }
 

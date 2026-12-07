@@ -126,7 +126,7 @@ class RegistrationRequestController extends Controller
             $validated['coaching_class_teacher_id'] = null;
         }
 
-        // Coaching: mentor comes from teacher dropdown — copy into parent1 for storage / WhatsApp.
+        // Coaching: mentor is the selected teacher only — do not copy into Parent 1.
         if (($validated['enrollment_source'] ?? '') === EnrollmentSource::COACHING) {
             $teacher = CoachingClassTeacher::query()
                 ->whereKey($validated['coaching_class_teacher_id'])
@@ -140,10 +140,10 @@ class RegistrationRequestController extends Controller
                 ])->withInput();
             }
 
-            $validated['parent1_name'] = $teacher->name;
-            $validated['parent1_mobile'] = $teacher->mobile;
-            $validated['parent1_email'] = $teacher->email ?: ($validated['parent1_email'] ?? null);
-            $validated['notify_parent1_mobile'] = filled($teacher->mobile);
+            $validated['parent1_name'] = null;
+            $validated['parent1_mobile'] = null;
+            $validated['parent1_email'] = null;
+            $validated['notify_parent1_mobile'] = false;
         }
 
         // Home learning: mentor = parent1 contact (single mentor; replaces prior mapping).

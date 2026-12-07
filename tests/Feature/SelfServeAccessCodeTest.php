@@ -168,8 +168,9 @@ class SelfServeAccessCodeTest extends TestCase
 
         $this->assertDatabaseHas('students', [
             'name' => 'Akshara Singh',
-            'parent1_name' => 'Neeru Mentor',
-            'parent1_mobile' => '9876500091',
+            'parent1_name' => null,
+            'parent1_mobile' => null,
+            'notify_parent1_mobile' => false,
             'coaching_class_teacher_id' => $teacher->id,
             'enrollment_source' => 'coaching',
         ]);

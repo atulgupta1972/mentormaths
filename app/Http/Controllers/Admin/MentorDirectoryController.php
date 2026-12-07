@@ -96,16 +96,6 @@ class MentorDirectoryController extends Controller
             }
         }
 
-        // Keep registration-copied parent1 contacts aligned for coaching students.
-        Student::query()
-            ->where('coaching_class_teacher_id', $teacher->id)
-            ->where('enrollment_source', EnrollmentSource::COACHING)
-            ->update([
-                'parent1_name' => $validated['name'],
-                'parent1_mobile' => $validated['mobile'],
-                'notify_parent1_mobile' => true,
-            ]);
-
         $count = (int) Student::query()
             ->where('coaching_class_teacher_id', $teacher->id)
             ->where('enrollment_source', EnrollmentSource::COACHING)
@@ -113,7 +103,7 @@ class MentorDirectoryController extends Controller
 
         return back()->with(
             'success',
-            "Mentor {$validated['name']} updated. {$count} coaching student".($count === 1 ? '' : 's').' will use the new WhatsApp number.',
+            "Mentor {$validated['name']} updated. {$count} coaching student".($count === 1 ? '' : 's').' will use this number for mentor WhatsApp (Parent 1/2 contacts are unchanged).',
         );
     }
 }

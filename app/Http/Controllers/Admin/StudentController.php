@@ -241,15 +241,6 @@ class StudentController extends Controller
                     $teacher->loadMissing('user');
                     $teacher->user?->update(['mobile' => $validated['mentor_mobile']]);
                 }
-
-                Student::query()
-                    ->where('coaching_class_teacher_id', $teacher->id)
-                    ->where('enrollment_source', EnrollmentSource::COACHING)
-                    ->update([
-                        'parent1_name' => $teacher->fresh()->name,
-                        'parent1_mobile' => $validated['mentor_mobile'],
-                        'notify_parent1_mobile' => true,
-                    ]);
             }
         }
 
@@ -398,15 +389,6 @@ class StudentController extends Controller
                     $teacher->loadMissing('user');
                     $teacher->user?->update(['mobile' => $validated['mentor_mobile']]);
                 }
-
-                Student::query()
-                    ->where('coaching_class_teacher_id', $teacher->id)
-                    ->where('enrollment_source', EnrollmentSource::COACHING)
-                    ->update([
-                        'parent1_name' => $teacher->fresh()->name,
-                        'parent1_mobile' => $validated['mentor_mobile'],
-                        'notify_parent1_mobile' => true,
-                    ]);
             }
         }
 
