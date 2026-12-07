@@ -64,6 +64,7 @@ use App\Http\Controllers\Student\FormulaResourceController;
 use App\Http\Controllers\Student\PracticeCorrectionController;
 use App\Http\Controllers\Student\PracticeSetController as StudentPracticeSetController;
 use App\Http\Controllers\Student\SelfAssignController;
+use App\Http\Controllers\Student\ParentContactController;
 use App\Http\Controllers\Student\WrittenAssignmentController as StudentWrittenAssignmentController;
 use App\Http\Controllers\StudentProfileController;
 use App\Http\Controllers\TeacherRegistrationRequestController;
@@ -111,7 +112,7 @@ Route::get('/teachers/register/profile/{token}', [TeacherRegistrationRequestCont
 Route::post('/teachers/register/profile/{token}', [TeacherRegistrationRequestController::class, 'updateCompleteProfile'])
     ->name('teacher-registration.profile.update');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware(['auth', 'verified', 'parent.contact'])->group(function () {
     Route::get('/learn-methods', [\App\Http\Controllers\Student\MmmCardController::class, 'catalog'])
         ->name('learn-methods.index');
     Route::get('/student/mmm-cards/{mmmCard}', [\App\Http\Controllers\Student\MmmCardController::class, 'show'])
@@ -121,7 +122,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 });
 
 Route::get('/dashboard', DashboardController::class)
-    ->middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill', 'basics.drill'])
+    ->middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill', 'basics.drill'])
     ->name('dashboard');
 
 Route::middleware(['auth', 'verified'])->prefix('mentor')->name('mentor.')->group(function () {
@@ -614,6 +615,11 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
 });
 
 Route::middleware(['auth', 'verified'])->prefix('student')->name('student.')->group(function () {
+    // Parent mobile + intro WhatsApp — first unlock step before drills.
+    Route::get('/parent-contact', [ParentContactController::class, 'show'])->name('parent-contact.show');
+    Route::post('/parent-contact', [ParentContactController::class, 'store'])->name('parent-contact.store');
+    Route::post('/parent-contact/confirm', [ParentContactController::class, 'confirmIntro'])->name('parent-contact.confirm');
+
     // Exams / Term 1 marks — available before drills so students can unblock themselves.
     Route::get('/exams', [StudentExamPlanController::class, 'index'])->name('exams.index');
     Route::post('/exam-plans', [StudentExamPlanController::class, 'store'])->name('exam-plans.store');
@@ -626,8 +632,8 @@ Route::middleware(['auth', 'verified'])->prefix('student')->name('student.')->gr
         ->name('resources.formulas.chapter');
 });
 
-// After Term 1 marks: map every chapter to Term 1 / Term 2 before sums unlock.
-Route::middleware(['auth', 'verified', 'exam.marks'])->prefix('student')->name('student.')->group(function () {
+// After parent contact + Term 1 marks: map every chapter to Term 1 / Term 2 before sums unlock.
+Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks'])->prefix('student')->name('student.')->group(function () {
     Route::get('/school-study-plan', [ClassCoverageController::class, 'show'])
         ->name('school-study-plan.show');
     Route::put('/school-study-plan/terms', [ClassCoverageController::class, 'updateTerms'])
@@ -636,7 +642,7 @@ Route::middleware(['auth', 'verified', 'exam.marks'])->prefix('student')->name('
         ->name('class-coverage.update');
 });
 
-Route::middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.drill'])->prefix('student')->name('student.')->group(function () {
+Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.terms', 'formula.drill'])->prefix('student')->name('student.')->group(function () {
     Route::get('/formula-drill', [FormulaDrillController::class, 'show'])->name('formula-drill.show');
     Route::post('/formula-drill/items/{item}/answer', [FormulaDrillController::class, 'submitAnswer'])->name('formula-drill.answer');
     Route::post('/formula-drill/items/{item}/request-help', [FormulaDrillController::class, 'requestTeacherHelp'])->name('formula-drill.request-help');
@@ -655,7 +661,7 @@ Route::middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.d
         ->name('algebra-cards.figure');
 });
 
-Route::middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill'])->prefix('student')->name('student.')->group(function () {
+Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill'])->prefix('student')->name('student.')->group(function () {
     Route::get('/basics-drill', [BasicsDrillController::class, 'show'])->name('basics-drill.show');
     Route::post('/basics-drill/sessions/{session}/start', [BasicsDrillController::class, 'start'])->name('basics-drill.start');
     Route::post('/basics-drill/items/{item}/answer', [BasicsDrillController::class, 'submitAnswer'])->name('basics-drill.answer');
@@ -663,7 +669,7 @@ Route::middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.d
     Route::post('/basics-drill/items/{item}/acknowledge', [BasicsDrillController::class, 'acknowledge'])->name('basics-drill.acknowledge');
 });
 
-Route::middleware(['auth', 'verified', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill', 'basics.drill'])->prefix('student')->name('student.')->group(function () {
+Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.terms', 'formula.drill', 'mensuration.drill', 'basics.drill'])->prefix('student')->name('student.')->group(function () {
     Route::post('/assignments/{assignment}/study-chapter', [ClassCoverageController::class, 'updateAssignmentChapter'])
         ->name('assignments.study-chapter');
 

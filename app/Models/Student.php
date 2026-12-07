@@ -33,6 +33,7 @@ class Student extends Model
         'notify_parent1_email',
         'notify_parent2_mobile',
         'notify_parent2_email',
+        'parent_whatsapp_intro_sent_at',
     ];
 
     protected function casts(): array
@@ -46,6 +47,7 @@ class Student extends Model
             'notify_parent1_email' => 'boolean',
             'notify_parent2_mobile' => 'boolean',
             'notify_parent2_email' => 'boolean',
+            'parent_whatsapp_intro_sent_at' => 'datetime',
         ];
     }
 

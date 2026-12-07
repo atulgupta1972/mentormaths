@@ -29,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'content.uploader' => \App\Http\Middleware\EnsureContentUploader::class,
             'content.uploader.gemini-check' => \App\Http\Middleware\EnsureUploaderGeminiCheckComplete::class,
             'content.chapter' => \App\Http\Middleware\EnsureTextbookChapterAccess::class,
+            'parent.contact' => \App\Http\Middleware\EnsureParentContactMapped::class,
             'exam.marks' => \App\Http\Middleware\EnsureFirstTermMarksEntered::class,
             'chapter.terms' => \App\Http\Middleware\EnsureChapterTermsMapped::class,
             'formula.drill' => \App\Http\Middleware\EnsureFormulaDrillComplete::class,

@@ -65,6 +65,7 @@ class EnsureBasicsDrillComplete
     private function isExemptRoute(Request $request): bool
     {
         return $request->routeIs(
+            'student.parent-contact.*',
             'student.formula-drill.*',
             'student.mensuration-match.*',
             'student.algebra-cards.*',

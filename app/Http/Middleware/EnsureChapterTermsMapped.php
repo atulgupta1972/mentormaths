@@ -47,6 +47,7 @@ class EnsureChapterTermsMapped
     private function isExemptRoute(Request $request): bool
     {
         return $request->routeIs(
+            'student.parent-contact.*',
             'student.exams.*',
             'student.exam-plans.*',
             'student.school-study-plan.*',

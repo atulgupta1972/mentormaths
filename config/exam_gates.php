@@ -21,4 +21,10 @@ return [
     */
     'chapter_terms_required' => (bool) env('CHAPTER_TERMS_REQUIRED', true),
 
+    /*
+    | Students with no parent mobile must add one and click Send WhatsApp
+    | before drills / concepts unlock. Existing parent numbers are grandfathered.
+    */
+    'parent_contact_required' => (bool) env('PARENT_CONTACT_REQUIRED', true),
+
 ];

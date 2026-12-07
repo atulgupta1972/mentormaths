@@ -157,6 +157,8 @@ class LearningBlockerPromptTest extends TestCase
             'name' => 'Test Student',
             'parent1_name' => 'Parent',
             'parent1_mobile' => '9876543210',
+            'notify_parent1_mobile' => true,
+            'parent_whatsapp_intro_sent_at' => now(),
             'school_name' => 'School',
         ]);
         $enrollment = StudentEnrollment::query()->create([

@@ -44,6 +44,7 @@ class EnsureFirstTermMarksEntered
     private function isExemptRoute(Request $request): bool
     {
         return $request->routeIs(
+            'student.parent-contact.*',
             'student.exams.*',
             'student.exam-plans.*',
             'profile.*',

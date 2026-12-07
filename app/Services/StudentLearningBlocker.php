@@ -17,6 +17,7 @@ class StudentLearningBlocker
     public const PROMPT_FLASH = 'learning_blocker_prompt';
 
     public function __construct(
+        private ParentContactGate $parentContact,
         private FirstTermMarksGate $marks,
         private ChapterTermMapGate $terms,
         private FormulaDrillSessionService $formula,
@@ -43,6 +44,17 @@ class StudentLearningBlocker
         $student = $user->student;
         if (! $student) {
             return null;
+        }
+
+        if ($this->parentContact->isRequired() && ! $this->parentContact->gatePassed($student)) {
+            return $this->make(
+                'parent_contact',
+                'Add a parent mobile number',
+                $this->parentContact->blockingMessage($student),
+                'Add parent & send WhatsApp',
+                route('student.parent-contact.show'),
+                true,
+            );
         }
 
         if ($this->marks->isRequired() && ! $this->marks->gatePassed($student)) {
