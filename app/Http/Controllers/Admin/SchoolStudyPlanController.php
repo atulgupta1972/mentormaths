@@ -12,6 +12,8 @@ use App\Services\ClassCoverageService;
 use App\Services\ExamPlanService;
 use App\Services\StudentMentorService;
 use App\Services\StudyPlanReminderEmailService;
+use App\Services\StudyPlanWhatsAppReportService;
+use App\Support\WhatsApp\WhatsAppSender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -25,6 +27,7 @@ class SchoolStudyPlanController extends Controller
         private StudyPlanReminderEmailService $reminderEmails,
         private ExamPlanService $examPlanService,
         private StudentMentorService $mentorService,
+        private StudyPlanWhatsAppReportService $studyPlanWhatsApp,
     ) {}
 
     public function index(Request $request): Response
@@ -153,6 +156,48 @@ class SchoolStudyPlanController extends Controller
         $tone = $counts['failed'] > 0 ? 'warning' : 'success';
 
         return back()->with($tone, 'Study plan reminders: '.implode(', ', $parts).'.');
+    }
+
+    public function sendWhatsApp(Request $request, Student $student): RedirectResponse
+    {
+        $user = $request->user();
+        if ($user?->isMentor() && ! $user->isAdmin()) {
+            $this->mentorService->assertCanAccessStudent($user, $student->id);
+        }
+
+        $enrollment = $this->activeEnrollmentFor($request, $student);
+        abort_unless($enrollment, 404, 'No active enrollment for this student.');
+
+        if (! WhatsAppSender::canAutoSend()) {
+            return back()->with('warning', 'WhatsApp is not ready to send. Check the server WhatsApp settings.');
+        }
+
+        $result = $this->studyPlanWhatsApp->sendForEnrollment($enrollment, force: true, actor: $user);
+
+        if (($result['error'] ?? null) === 'no_recipients') {
+            return back()->with(
+                'warning',
+                'No WhatsApp recipients — add a mentor mobile and/or tick Notify on a parent mobile, then Save notification settings.',
+            );
+        }
+
+        if ($result['sent_count'] > 0) {
+            $pdfNote = ($result['pdf_attached'] ?? false) ? ' (PDF attached)' : ' (text only — PDF media upload skipped)';
+
+            return back()->with(
+                'success',
+                "Study plan WhatsApp sent to {$result['sent_count']} recipient(s){$pdfNote}.",
+            );
+        }
+
+        if ($result['failed_count'] > 0) {
+            return back()->with(
+                'warning',
+                "{$result['failed_count']} WhatsApp message(s) failed — check WhatsApp outbox.",
+            );
+        }
+
+        return back()->with('warning', 'Nothing was sent.');
     }
 
     public function update(Request $request, Student $student, SyllabusChapter $syllabusChapter): RedirectResponse

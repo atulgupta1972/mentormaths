@@ -305,6 +305,10 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
         ->name('school-study-plan.index');
     Route::post('/school-study-plan/send-reminders', [SchoolStudyPlanController::class, 'sendReminders'])
         ->name('school-study-plan.send-reminders');
+    Route::post('/school-study-plan/{student}/whatsapp', [SchoolStudyPlanController::class, 'sendWhatsApp'])
+        ->name('school-study-plan.send-whatsapp');
+    Route::post('/students/{student}/study-plan-whatsapp', [SchoolStudyPlanController::class, 'sendWhatsApp'])
+        ->name('students.study-plan-whatsapp');
     Route::put('/school-study-plan/{student}/terms', [SchoolStudyPlanController::class, 'updateTerms'])
         ->name('school-study-plan.terms');
     Route::put('/school-study-plan/{student}/{syllabusChapter}', [SchoolStudyPlanController::class, 'update'])

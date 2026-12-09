@@ -218,6 +218,12 @@ class StudyPlanWhatsAppStatusTest extends TestCase
                 'completion_pct' => 40,
                 'score_pct' => 85,
                 'scored_count' => 17,
+                'revision_total' => 10,
+                'revision_done' => 4,
+                'revision_correct' => 4,
+                'revision_completion_pct' => 40,
+                'revision_score_pct' => 100,
+                'revision_scored_count' => 4,
                 'correction_done' => 1,
                 'correction_pending' => 2,
                 'open_wrongs' => 3,
@@ -226,10 +232,11 @@ class StudyPlanWhatsAppStatusTest extends TestCase
             ],
         ]);
 
-        $this->assertStringContainsString('Study plan status for Vishvesh', $message);
-        $this->assertStringContainsString('Completion: 20/50 sums (40%)', $message);
-        $this->assertStringContainsString('Score: 17/20 first-try (85%)', $message);
-        $this->assertStringContainsString('Corrections: 1 done, 2 pending', $message);
+        $this->assertStringContainsString('Study plan performance for Vishvesh', $message);
+        $this->assertStringContainsString('Completion %: 20/50 sums (40%)', $message);
+        $this->assertStringContainsString('Score %: 17/20 first-try (85%)', $message);
+        $this->assertStringContainsString('Revision completion: 4/10 sums (40%)', $message);
+        $this->assertStringContainsString('Revision score: 4/4 first-try (100%) · 3 wrong still to correct', $message);
         $this->assertStringContainsString('2 overdue, 1 pending', $message);
         $this->assertStringContainsString('https://mentormaths.in/dashboard', $message);
     }

@@ -4,9 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\AcademicYear;
 use App\Models\StudentEnrollment;
-use App\Services\ClassCoverageService;
-use App\Services\StudentProgressSummaryService;
-use App\Support\StudentStudyPlanWhatsAppMailer;
+use App\Services\StudyPlanWhatsAppReportService;
 use App\Support\WhatsApp\WhatsAppSender;
 use Illuminate\Console\Command;
 
@@ -16,19 +14,17 @@ class SendStudyPlanWhatsAppStatus extends Command
                             {--dry-run : Show what would be sent without sending}
                             {--force : Send even when no chapters are marked studied / under study}';
 
-    protected $description = 'Send study-plan overall status (dashboard card) via WhatsApp to notify-enabled mobiles';
+    protected $description = 'Send study-plan performance (text + PDF) via WhatsApp to notify parents and mentor';
 
-    public function handle(
-        ClassCoverageService $coverageService,
-        StudentProgressSummaryService $summaryService,
-    ): int {
+    public function handle(StudyPlanWhatsAppReportService $reportService): int
+    {
         if (! config('whatsapp.schedule.study_plan_status_enabled', true)) {
             $this->warn('Study-plan WhatsApp status is disabled (WHATSAPP_STUDY_PLAN_STATUS_ENABLED=false).');
 
             return self::SUCCESS;
         }
 
-        if (! WhatsAppSender::canAutoSend()) {
+        if (! WhatsAppSender::canAutoSend() && ! $this->option('dry-run')) {
             $this->error('WhatsApp auto-send is not configured.');
 
             return self::FAILURE;
@@ -48,7 +44,6 @@ class SendStudyPlanWhatsAppStatus extends Command
             return self::FAILURE;
         }
 
-        $asOf = now();
         $enrollments = StudentEnrollment::query()
             ->with(['student', 'gradeLevel:id,name'])
             ->where('academic_year_id', $activeYear->id)
@@ -68,56 +63,32 @@ class SendStudyPlanWhatsAppStatus extends Command
                 continue;
             }
 
-            $performance = $coverageService->studyPlanPerformance($enrollment);
-
-            if ($performance === null && ! $this->option('force')) {
-                $skipped++;
-
-                continue;
-            }
-
-            $balance = $summaryService->buildBalanceReminder($enrollment, $asOf->copy()->endOfDay());
-
-            $summary = [
-                'student_name' => $student->name,
-                'class_name' => $enrollment->gradeLevel?->name,
-                'as_of_label' => $asOf->timezone(config('app.timezone', 'Asia/Kolkata'))->format('d M Y'),
-                'dashboard_url' => route('dashboard'),
-                'study_plan' => $performance ?? [
-                    'total' => 0,
-                    'done' => 0,
-                    'completion_pct' => null,
-                    'score_pct' => null,
-                    'scored_count' => 0,
-                    'correction_done' => 0,
-                    'correction_pending' => 0,
-                    'open_wrongs' => 0,
-                    'chapter_count' => 0,
-                    'chapter_labels' => [],
-                ],
-                'pending_count' => (int) ($balance['stats']['pending_count'] ?? 0),
-                'overdue_count' => (int) ($balance['stats']['overdue_count'] ?? 0),
-            ];
-
             if ($this->option('dry-run')) {
                 $this->line(sprintf(
-                    'Would send study-plan WhatsApp for %s: %d/%d done (%s%%), score %s%%',
+                    'Would send study-plan WhatsApp (text + PDF) for %s (%s)',
                     $student->name,
-                    $summary['study_plan']['done'],
-                    $summary['study_plan']['total'],
-                    $summary['study_plan']['completion_pct'] ?? '—',
-                    $summary['study_plan']['score_pct'] ?? '—',
+                    $enrollment->gradeLevel?->name ?? 'class?',
                 ));
 
                 continue;
             }
 
-            $result = StudentStudyPlanWhatsAppMailer::send($student, $summary);
+            $result = $reportService->sendForEnrollment(
+                $enrollment,
+                (bool) $this->option('force'),
+            );
+
+            if (($result['error'] ?? null) === 'no_study_plan' || ($result['error'] ?? null) === 'no_recipients') {
+                $skipped++;
+
+                continue;
+            }
 
             if ($result['sent_count'] > 0) {
                 $sent += $result['sent_count'];
-                $this->info("WhatsApp sent for {$student->name} ({$result['sent_count']} recipient(s))");
-            } elseif ($result['skipped_count'] > 0 || ($result['error'] ?? null) === 'no_recipients') {
+                $pdfNote = ($result['pdf_attached'] ?? false) ? ' + PDF' : '';
+                $this->info("WhatsApp sent for {$student->name} ({$result['sent_count']} recipient(s){$pdfNote})");
+            } elseif ($result['skipped_count'] > 0) {
                 $skipped++;
             }
 

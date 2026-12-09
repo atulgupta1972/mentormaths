@@ -68,6 +68,39 @@ class WhatsAppTemplateBuilder
     }
 
     /**
+     * Study plan performance — optional DOCUMENT header + 6 body variables.
+     *
+     * @param  list<string>  $parameters
+     * @return array{name: string, language: string, components: list<array<string, mixed>>}
+     */
+    public static function forStudyPlanStatus(array $parameters, ?string $documentMediaId = null, ?string $documentFilename = null): array
+    {
+        $template = self::namedBodyParameters(
+            (string) config(
+                'whatsapp.templates.names.study_plan_status',
+                config('whatsapp.templates.study_plan_name', 'mentor_maths_study_plan'),
+            ),
+            $parameters,
+            6,
+        );
+
+        if (filled($documentMediaId)) {
+            array_unshift($template['components'], [
+                'type' => 'header',
+                'parameters' => [[
+                    'type' => 'document',
+                    'document' => array_filter([
+                        'id' => $documentMediaId,
+                        'filename' => $documentFilename ?: 'study-plan.pdf',
+                    ]),
+                ]],
+            ]);
+        }
+
+        return $template;
+    }
+
+    /**
      * @param  list<string>  $parameters
      * @return array{name: string, language: string, components: list<array<string, mixed>>}
      */

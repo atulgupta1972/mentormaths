@@ -15,5 +15,12 @@ interface WhatsAppDriver
      */
     public function sendTemplate(string $to, array $template): array;
 
+    /**
+     * Upload a local file to Meta media storage for use in template headers.
+     *
+     * @return array{ok: bool, media_id: ?string, error: ?string}
+     */
+    public function uploadMedia(string $path, string $mimeType, ?string $filename = null): array;
+
     public function isConfigured(): bool;
 }

@@ -3,33 +3,31 @@
 namespace App\Support;
 
 use App\Models\Student;
-use App\Services\StudentProgressWhatsAppService;
-use App\Support\WhatsApp\WhatsAppSender;
+use App\Models\StudentEnrollment;
+use App\Models\User;
+use App\Services\StudyPlanWhatsAppReportService;
 
 class StudentStudyPlanWhatsAppMailer
 {
     /**
-     * @param  array<string, mixed>  $summary
-     * @return array{sent_count: int, failed_count: int, skipped_count: int, results: list<array<string, mixed>>, error: ?string}
+     * @param  array<string, mixed>  $summary  Unused when enrollment is provided; kept for backward compatibility.
+     * @return array{sent_count: int, failed_count: int, skipped_count: int, results: list<array<string, mixed>>, error: ?string, pdf_attached?: bool}
      */
-    public static function send(Student $student, array $summary): array
+    public static function send(Student $student, array $summary = [], bool $force = false, ?User $actor = null): array
     {
-        $notifications = app(StudentProgressWhatsAppService::class)
-            ->notificationsForStudyPlanStatus($student, $summary);
+        $enrollment = $student->currentEnrollment();
 
-        if ($notifications === []) {
+        if (! $enrollment instanceof StudentEnrollment) {
             return [
                 'sent_count' => 0,
                 'failed_count' => 0,
                 'skipped_count' => 0,
                 'results' => [],
-                'error' => 'no_recipients',
+                'error' => 'no_enrollment',
+                'pdf_attached' => false,
             ];
         }
 
-        $result = WhatsAppSender::sendNotifications('study_plan_status', $notifications);
-        $result['error'] = null;
-
-        return $result;
+        return app(StudyPlanWhatsAppReportService::class)->sendForEnrollment($enrollment, $force, $actor);
     }
 }

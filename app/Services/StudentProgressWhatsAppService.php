@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Models\Student;
 use App\Support\ProgressSummaryTable;
+use App\Support\StudentIdentity;
 
 class StudentProgressWhatsAppService
 {
     public function __construct(
         private StudentNotificationContactService $contactService,
+        private StudentMentorService $mentorService,
     ) {}
 
     /**
@@ -46,12 +48,61 @@ class StudentProgressWhatsAppService
     }
 
     /**
-     * @return list<array{mobile: string, label: string, message: string, student_id: int, dashboard_url: ?string}>
+     * Parents (notify) + mentor — student mobile excluded. Deduped by mobile.
+     *
+     * @return list<array{key: string, label: string, mobile: string}>
+     */
+    public function studyPlanRecipients(Student $student): array
+    {
+        $recipients = [];
+        $seen = [];
+
+        $add = function (string $key, string $label, ?string $mobile) use (&$recipients, &$seen): void {
+            if (! filled($mobile)) {
+                return;
+            }
+
+            $normalized = StudentIdentity::normalizeMobile($mobile);
+            if ($normalized === null || isset($seen[$normalized])) {
+                return;
+            }
+
+            $seen[$normalized] = true;
+            $recipients[] = [
+                'key' => $key,
+                'label' => $label,
+                'mobile' => $mobile,
+            ];
+        };
+
+        $mentor = $this->mentorService->resolve($student);
+        $add(
+            'mentor',
+            filled($mentor['name'] ?? null)
+                ? 'Mentor ('.$mentor['name'].')'
+                : ($mentor['label'] ?? 'Mentor'),
+            $mentor['mobile'] ?? null,
+        );
+
+        foreach ($this->contactService->recipientsForStudent($student) as $contact) {
+            if (($contact['key'] ?? '') === 'student') {
+                continue;
+            }
+
+            $add($contact['key'], $contact['label'], $contact['mobile']);
+        }
+
+        return $recipients;
+    }
+
+    /**
+     * @return list<array{mobile: string, label: string, message: string, student_id: int, dashboard_url: ?string, study_plan_parameters: list<string>}>
      */
     public function notificationsForStudyPlanStatus(Student $student, array $summary): array
     {
         $message = $this->buildStudyPlanMessage($summary);
-        $recipients = $this->contactService->recipientsForStudent($student);
+        $parameters = $this->studyPlanParameters($summary);
+        $recipients = $this->studyPlanRecipients($student);
 
         return array_map(fn (array $recipient) => [
             'mobile' => $recipient['mobile'],
@@ -59,7 +110,65 @@ class StudentProgressWhatsAppService
             'message' => $message,
             'student_id' => $student->id,
             'dashboard_url' => $summary['dashboard_url'] ?? null,
+            'study_plan_parameters' => $parameters,
         ], $recipients);
+    }
+
+    /**
+     * Six single-line values for the study-plan WhatsApp template body.
+     *
+     * @param  array<string, mixed>  $summary
+     * @return list<string>
+     */
+    public function studyPlanParameters(array $summary): array
+    {
+        $perf = $summary['study_plan'] ?? [];
+        $done = (int) ($perf['done'] ?? 0);
+        $total = (int) ($perf['total'] ?? 0);
+        $correct = (int) ($perf['correct'] ?? $perf['scored_count'] ?? 0);
+        $revisionDone = (int) ($perf['revision_done'] ?? 0);
+        $revisionTotal = (int) ($perf['revision_total'] ?? 0);
+        $revisionCorrect = (int) ($perf['revision_correct'] ?? $perf['revision_scored_count'] ?? 0);
+        $openWrongs = (int) ($perf['open_wrongs'] ?? 0);
+
+        $completion = $perf['completion_pct'] ?? null;
+        $score = $perf['score_pct'] ?? null;
+        $revisionCompletion = $perf['revision_completion_pct'] ?? null;
+        $revisionScore = $perf['revision_score_pct'] ?? null;
+
+        $headline = trim((string) ($summary['student_name'] ?? 'Student'))
+            .' · '.(string) ($summary['as_of_label'] ?? now()->format('d M Y'));
+        if (filled($summary['class_name'] ?? null)) {
+            $headline .= ' · '.$summary['class_name'];
+        }
+
+        $revisionScoreLine = $revisionScore !== null
+            ? "{$revisionCorrect}/{$revisionDone} first-try ({$revisionScore}%)"
+            : 'no scores yet';
+        if ($openWrongs > 0) {
+            $revisionScoreLine .= " · {$openWrongs} wrong still to correct";
+        }
+
+        return [
+            $this->templateLine($headline),
+            $this->templateLine(
+                $completion !== null
+                    ? "{$done}/{$total} sums ({$completion}%)"
+                    : "{$done}/{$total} sums"
+            ),
+            $this->templateLine(
+                $score !== null
+                    ? "{$correct}/{$done} first-try ({$score}%)"
+                    : 'no scores yet'
+            ),
+            $this->templateLine(
+                $revisionCompletion !== null
+                    ? "{$revisionDone}/{$revisionTotal} sums ({$revisionCompletion}%)"
+                    : "{$revisionDone}/{$revisionTotal} sums"
+            ),
+            $this->templateLine($revisionScoreLine),
+            $this->templateLine((string) ($summary['dashboard_url'] ?? config('app.url'))),
+        ];
     }
 
     /**
@@ -68,50 +177,35 @@ class StudentProgressWhatsAppService
     public function buildStudyPlanMessage(array $summary): string
     {
         $perf = $summary['study_plan'] ?? [];
+        $params = $this->studyPlanParameters($summary);
+
         $lines = [
             'Hello, this is Mentor Maths.',
             '',
-            "Study plan status for {$summary['student_name']}",
-            'As of: '.($summary['as_of_label'] ?? ''),
+            'Study plan performance for '.$params[0],
+            '',
+            'Completion %: '.$params[1],
+            'Score %: '.$params[2],
+            'Revision completion: '.$params[3],
+            'Revision score: '.$params[4],
         ];
 
-        if ($summary['class_name'] ?? null) {
-            $lines[] = 'Class: '.$summary['class_name'];
+        $chapterCount = (int) ($perf['chapter_count'] ?? 0);
+        if ($chapterCount > 0) {
+            $lines[] = '';
+            $lines[] = 'Based on '.$chapterCount.' chapter'.($chapterCount === 1 ? '' : 's')
+                .' marked studied / under study.';
         }
-
-        $lines[] = '';
-        $lines[] = 'Chapters in study plan: '.(int) ($perf['chapter_count'] ?? 0);
 
         if (($perf['chapter_labels'] ?? []) !== []) {
             $labels = implode(', ', $perf['chapter_labels']);
-            if ((int) ($perf['chapter_count'] ?? 0) > count($perf['chapter_labels'])) {
+            if ($chapterCount > count($perf['chapter_labels'])) {
                 $labels .= '…';
             }
             $lines[] = 'Tracking: '.$labels;
         }
 
-        $done = (int) ($perf['done'] ?? 0);
-        $total = (int) ($perf['total'] ?? 0);
-        $correct = (int) ($perf['correct'] ?? $perf['scored_count'] ?? 0);
-        $completion = $perf['completion_pct'] ?? null;
-        $lines[] = 'Completion: '.$done.'/'.$total.' sums'
-            .($completion !== null ? " ({$completion}%)" : '');
-
-        if (($perf['score_pct'] ?? null) !== null) {
-            $lines[] = 'Score: '.$correct.'/'.$done.' first-try ('.$perf['score_pct'].'%)';
-        } else {
-            $lines[] = 'Score: no scores yet';
-        }
-
-        $lines[] = 'Corrections: '.(int) ($perf['correction_done'] ?? 0).' done, '
-            .(int) ($perf['correction_pending'] ?? 0).' pending';
-
-        if ((int) ($perf['open_wrongs'] ?? 0) > 0) {
-            $lines[] = 'Open wrong sums to revise: '.$perf['open_wrongs'];
-        }
-
         if (($summary['pending_count'] ?? 0) > 0 || ($summary['overdue_count'] ?? 0) > 0) {
-            $lines[] = '';
             $parts = [];
             if ((int) ($summary['overdue_count'] ?? 0) > 0) {
                 $parts[] = $summary['overdue_count'].' overdue';
@@ -119,12 +213,15 @@ class StudentProgressWhatsAppService
             if ((int) ($summary['pending_count'] ?? 0) > 0) {
                 $parts[] = $summary['pending_count'].' pending';
             }
+            $lines[] = '';
             $lines[] = 'Also on dashboard: '.implode(', ', $parts).'.';
         }
 
         $lines[] = '';
+        $lines[] = 'A PDF of the study plan table is attached when WhatsApp media is enabled.';
+        $lines[] = '';
         $lines[] = 'View details:';
-        $lines[] = $summary['dashboard_url'] ?? '';
+        $lines[] = $params[5];
         $lines[] = '';
         $lines[] = 'Thank you.';
 

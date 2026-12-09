@@ -36,6 +36,21 @@ class LogDriver implements WhatsAppDriver
         ];
     }
 
+    public function uploadMedia(string $path, string $mimeType, ?string $filename = null): array
+    {
+        Log::info('WhatsApp media upload (log driver)', [
+            'path' => $path,
+            'mime' => $mimeType,
+            'filename' => $filename,
+        ]);
+
+        return [
+            'ok' => true,
+            'media_id' => 'log-media-'.now()->timestamp,
+            'error' => null,
+        ];
+    }
+
     public function isConfigured(): bool
     {
         return true;

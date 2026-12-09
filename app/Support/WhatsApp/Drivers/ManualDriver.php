@@ -24,6 +24,15 @@ class ManualDriver implements WhatsAppDriver
         ];
     }
 
+    public function uploadMedia(string $path, string $mimeType, ?string $filename = null): array
+    {
+        return [
+            'ok' => false,
+            'media_id' => null,
+            'error' => 'manual',
+        ];
+    }
+
     public function isConfigured(): bool
     {
         return false;

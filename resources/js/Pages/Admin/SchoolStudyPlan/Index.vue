@@ -34,6 +34,7 @@ const props = defineProps({
 });
 
 const reminderForm = useForm({});
+const whatsappForm = useForm({});
 
 const setStudent = (studentId) => {
     router.get(route('admin.school-study-plan.index'), {
@@ -41,6 +42,22 @@ const setStudent = (studentId) => {
     }, {
         preserveState: true,
         replace: true,
+    });
+};
+
+const sendStudyPlanWhatsApp = () => {
+    if (! props.selectedStudent?.id) {
+        return;
+    }
+
+    if (! confirm(
+        `Send study plan WhatsApp (text + PDF) for ${props.selectedStudent.name} to notify parents and mentor?`,
+    )) {
+        return;
+    }
+
+    whatsappForm.post(route('admin.school-study-plan.send-whatsapp', props.selectedStudent.id), {
+        preserveScroll: true,
     });
 };
 
@@ -236,10 +253,20 @@ const sendReminders = () => {
                     </div>
 
                     <div v-else class="space-y-4">
-                        <p class="text-sm text-slate-700">
-                            <span class="font-semibold">{{ selectedStudent.name }}</span>
-                            <span v-if="contextLabel" class="text-slate-500"> · {{ contextLabel }}</span>
-                        </p>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-sm text-slate-700">
+                                <span class="font-semibold">{{ selectedStudent.name }}</span>
+                                <span v-if="contextLabel" class="text-slate-500"> · {{ contextLabel }}</span>
+                            </p>
+                            <button
+                                type="button"
+                                class="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                                :disabled="whatsappForm.processing"
+                                @click="sendStudyPlanWhatsApp"
+                            >
+                                {{ whatsappForm.processing ? 'Sending…' : 'Send study plan on WhatsApp' }}
+                            </button>
+                        </div>
                         <ClassCoveragePanel
                             :class-coverage="classCoverage"
                             :upcoming-exams="upcomingExams"

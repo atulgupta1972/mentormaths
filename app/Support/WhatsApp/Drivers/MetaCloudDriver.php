@@ -31,6 +31,65 @@ class MetaCloudDriver implements WhatsAppDriver
         ]);
     }
 
+    public function uploadMedia(string $path, string $mimeType, ?string $filename = null): array
+    {
+        $phoneNumberId = config('whatsapp.meta.phone_number_id');
+        $accessToken = config('whatsapp.meta.access_token');
+        $apiVersion = config('whatsapp.meta.api_version', 'v21.0');
+
+        if (! $phoneNumberId || ! $accessToken) {
+            return ['ok' => false, 'media_id' => null, 'error' => 'not_configured'];
+        }
+
+        if (! is_file($path) || ! is_readable($path)) {
+            return ['ok' => false, 'media_id' => null, 'error' => 'file_missing'];
+        }
+
+        $url = "https://graph.facebook.com/{$apiVersion}/{$phoneNumberId}/media";
+        $filename = $filename ?: basename($path);
+
+        try {
+            $response = Http::withToken($accessToken)
+                ->acceptJson()
+                ->attach('file', file_get_contents($path), $filename, ['Content-Type' => $mimeType])
+                ->post($url, [
+                    'messaging_product' => 'whatsapp',
+                    'type' => $mimeType,
+                ]);
+
+            if ($response->successful()) {
+                $mediaId = $response->json('id');
+
+                return [
+                    'ok' => true,
+                    'media_id' => is_string($mediaId) ? $mediaId : null,
+                    'error' => null,
+                ];
+            }
+
+            $error = $response->json('error.message') ?? $response->body();
+
+            Log::warning('WhatsApp Meta media upload failed.', [
+                'status' => $response->status(),
+                'error' => $error,
+                'filename' => $filename,
+            ]);
+
+            return [
+                'ok' => false,
+                'media_id' => null,
+                'error' => is_string($error) ? $error : 'upload_failed',
+            ];
+        } catch (\Throwable $e) {
+            Log::error('WhatsApp Meta media upload exception.', [
+                'error' => $e->getMessage(),
+                'filename' => $filename,
+            ]);
+
+            return ['ok' => false, 'media_id' => null, 'error' => 'upload_failed'];
+        }
+    }
+
     public function isConfigured(): bool
     {
         return filled(config('whatsapp.meta.phone_number_id'))

@@ -89,6 +89,9 @@ class WhatsAppSender
 
         $reportParameters = $context['progress_report_parameters'] ?? null;
         $completionParameters = $context['completion_parameters'] ?? null;
+        $studyPlanParameters = $context['study_plan_parameters'] ?? null;
+        $documentMediaId = is_string($context['document_media_id'] ?? null) ? $context['document_media_id'] : null;
+        $documentFilename = is_string($context['document_filename'] ?? null) ? $context['document_filename'] : null;
 
         if (! $sessionReply && is_array($reportParameters) && WhatsAppTemplateBuilder::shouldUseTemplate()) {
             $template = WhatsAppTemplateBuilder::forProgressReport($reportParameters);
@@ -97,6 +100,15 @@ class WhatsAppSender
             $usedTemplate = true;
         } elseif (! $sessionReply && is_array($completionParameters) && WhatsAppTemplateBuilder::shouldUseTemplate()) {
             $template = WhatsAppTemplateBuilder::forAttemptCompletion($completionParameters);
+            $templateName = $template['name'];
+            $sendResult = self::driver()->sendTemplate($to, $template);
+            $usedTemplate = true;
+        } elseif (! $sessionReply && is_array($studyPlanParameters) && WhatsAppTemplateBuilder::shouldUseTemplate()) {
+            $template = WhatsAppTemplateBuilder::forStudyPlanStatus(
+                $studyPlanParameters,
+                $documentMediaId,
+                $documentFilename,
+            );
             $templateName = $template['name'];
             $sendResult = self::driver()->sendTemplate($to, $template);
             $usedTemplate = true;
@@ -150,6 +162,9 @@ class WhatsAppSender
                     'dashboard_url' => $notification['dashboard_url'] ?? null,
                     'progress_report_parameters' => $notification['progress_report_parameters'] ?? null,
                     'completion_parameters' => $notification['completion_parameters'] ?? null,
+                    'study_plan_parameters' => $notification['study_plan_parameters'] ?? null,
+                    'document_media_id' => $notification['document_media_id'] ?? null,
+                    'document_filename' => $notification['document_filename'] ?? null,
                 ],
             );
 
