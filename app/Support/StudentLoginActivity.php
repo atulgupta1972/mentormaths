@@ -374,7 +374,7 @@ class StudentLoginActivity
         }
 
         $rows = StudentConceptPathProgress::query()
-            ->with(['textbookChapter:id,name', 'syllabusChapter:id,name'])
+            ->with(['textbookChapter:id,title', 'syllabusChapter:id,name'])
             ->where('student_enrollment_id', $enrollment->id)
             ->where(function ($query) use ($from, $to) {
                 $query->whereBetween('last_activity_at', [$from, $to])
@@ -392,7 +392,7 @@ class StudentLoginActivity
             }
 
             $done = $row->isCompleted();
-            $chapter = $row->syllabusChapter?->name ?: $row->textbookChapter?->name;
+            $chapter = $row->syllabusChapter?->name ?: $row->textbookChapter?->title;
             $items[] = [
                 'date' => $anchor->toDateString(),
                 'sort' => $anchor->getTimestamp(),

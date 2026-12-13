@@ -155,7 +155,7 @@ class StudentProgressSummaryService
             'period_filtered' => $periodStart !== null,
             'mentor_remark' => $remark,
             'engagement' => $engagement,
-            'login_activity' => StudentLoginActivity::forEnrollment($enrollment, $engagementFrom, $asOf),
+            'login_activity' => $this->loginActivity($enrollment, $engagementFrom, $asOf),
             'completed' => $completed,
             'completed_by_chapter' => ProgressSummaryTable::groupByChapter($completed, 'submitted_at'),
             'completed_by_date' => ProgressSummaryTable::groupByDate($completed),
@@ -204,6 +204,24 @@ class StudentProgressSummaryService
             ],
             'dashboard_url' => route('dashboard'),
         ];
+    }
+
+    /**
+     * @return array{headline: string, note: string, days: list<array<string, mixed>>}
+     */
+    private function loginActivity(StudentEnrollment $enrollment, Carbon $from, Carbon $to): array
+    {
+        try {
+            return StudentLoginActivity::forEnrollment($enrollment, $from, $to);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return [
+                'headline' => 'Could not load what they did while logged in.',
+                'note' => $e->getMessage(),
+                'days' => [],
+            ];
+        }
     }
 
     /**

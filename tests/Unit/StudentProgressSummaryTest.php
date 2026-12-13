@@ -424,6 +424,75 @@ class StudentProgressSummaryTest extends TestCase
         $this->assertSame('10 min', $doneItem['time_label']);
     }
 
+    public function test_login_activity_includes_concept_cards_without_breaking_the_preview(): void
+    {
+        [$enrollment] = $this->seedAssignments();
+        $user = \App\Models\User::factory()->create(['role' => \App\Models\User::ROLE_STUDENT]);
+        $enrollment->student->update(['user_id' => $user->id]);
+
+        $version = \App\Models\SyllabusVersion::query()->create([
+            'board_id' => $enrollment->board_id,
+            'grade_level_id' => $enrollment->grade_level_id,
+            'subject_id' => \App\Models\Subject::query()->first()->id,
+            'academic_year_id' => $enrollment->academic_year_id,
+            'status' => 'published',
+        ]);
+        $chapter = \App\Models\SyllabusChapter::query()->create([
+            'syllabus_version_id' => $version->id,
+            'name' => 'Integers',
+            'sort_order' => 1,
+        ]);
+        $textbook = \App\Models\Textbook::query()->create([
+            'grade_level_id' => $enrollment->grade_level_id,
+            'board_id' => $enrollment->board_id,
+            'name' => 'Class 7 book',
+            'code' => 'C7',
+            'is_active' => true,
+        ]);
+        $textbookChapter = \App\Models\TextbookChapter::query()->create([
+            'textbook_id' => $textbook->id,
+            'syllabus_chapter_id' => $chapter->id,
+            'chapter_number' => 1,
+            'title' => 'Integers in the book',
+            'pdf_path' => 'integers.pdf',
+            'status' => 'published',
+        ]);
+
+        \App\Models\StudentConceptPathProgress::query()->create([
+            'user_id' => $user->id,
+            'student_enrollment_id' => $enrollment->id,
+            'textbook_chapter_id' => $textbookChapter->id,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => \App\Models\StudentConceptPathProgress::STATUS_IN_PROGRESS,
+            'cards_total' => 12,
+            'cards_completed' => 4,
+            'started_at' => now()->subDay(),
+            'last_activity_at' => now()->subDay(),
+        ]);
+
+        \App\Models\UserLoginDay::query()->create([
+            'user_id' => $user->id,
+            'login_date' => now()->subDay()->toDateString(),
+        ]);
+
+        $summary = app(StudentProgressSummaryService::class)->build(
+            $enrollment,
+            now(),
+            now()->subDays(3)->startOfDay(),
+        );
+
+        $this->assertStringNotContainsString('Could not load what they did', $summary['login_activity']['headline']);
+        $item = collect($summary['login_activity']['days'])
+            ->flatMap(fn (array $day) => $day['items'])
+            ->firstWhere('kind', 'concept');
+
+        $this->assertNotNull($item);
+        $this->assertSame('Concept cards', $item['title']);
+        $this->assertSame('Integers', $item['detail']);
+        $this->assertSame('4 of 12 cards', $item['progress']);
+        $this->assertSame('Started, not finished', $item['status']);
+    }
+
     public function test_send_progress_summary_email(): void
     {
         Mail::fake();
