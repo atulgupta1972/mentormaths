@@ -349,6 +349,81 @@ class StudentProgressSummaryTest extends TestCase
         $this->assertSame('30 min', $summary['engagement']['time_spent_label']);
     }
 
+    public function test_login_activity_shows_work_left_open_during_login(): void
+    {
+        [$enrollment, $completedAssignment, $pendingAssignment] = $this->seedAssignments();
+        $user = \App\Models\User::factory()->create(['role' => \App\Models\User::ROLE_STUDENT]);
+        $enrollment->student->update(['user_id' => $user->id]);
+
+        \App\Models\UserLoginDay::query()->create([
+            'user_id' => $user->id,
+            'login_date' => now()->subDays(2)->toDateString(),
+        ]);
+        \App\Models\UserLoginDay::query()->create([
+            'user_id' => $user->id,
+            'login_date' => now()->subDay()->toDateString(),
+        ]);
+        \App\Models\UserLoginDay::query()->create([
+            'user_id' => $user->id,
+            'login_date' => now()->toDateString(),
+        ]);
+
+        SetAttempt::query()->create([
+            'set_assignment_id' => $completedAssignment->id,
+            'attempt_number' => 1,
+            'mode' => SetAttempt::MODE_BATCH,
+            'started_at' => now()->subDays(2)->setTime(10, 0),
+            'completed_at' => now()->subDays(2)->setTime(10, 10),
+            'score' => 1,
+            'max_score' => 1,
+            'active_seconds' => 600,
+            'time_seconds' => 600,
+            'status' => SetAttempt::STATUS_SUBMITTED,
+            'submission_timing' => SetAttempt::TIMING_ON_TIME,
+        ]);
+
+        $open = SetAttempt::query()->create([
+            'set_assignment_id' => $pendingAssignment->id,
+            'attempt_number' => 1,
+            'mode' => SetAttempt::MODE_BATCH,
+            'started_at' => now()->subDays(10)->setTime(9, 0),
+            'active_seconds' => 5400,
+            'time_seconds' => 5400,
+            'status' => SetAttempt::STATUS_IN_PROGRESS,
+        ]);
+        SetAttempt::query()->whereKey($open->id)->update([
+            'updated_at' => now()->subDay()->setTime(16, 0),
+        ]);
+
+        $from = now()->subDays(3)->startOfDay();
+        $summary = app(StudentProgressSummaryService::class)->build($enrollment, now(), $from);
+        $activity = $summary['login_activity'];
+
+        $this->assertSame(1, $summary['stats']['completed_count']);
+        $this->assertStringContainsString('Logged in 3 days.', $activity['headline']);
+        $this->assertStringContainsString('1 submitted, 1 still open', $activity['headline']);
+
+        $byDate = collect($activity['days'])->keyBy('date');
+        $today = $byDate[now()->toDateString()];
+        $this->assertSame([], $today['items']);
+
+        $openDay = $byDate[now()->subDay()->toDateString()];
+        $openItem = collect($openDay['items'])->firstWhere('title', 'S902');
+        $this->assertNotNull($openItem);
+        $this->assertSame('Opened, not submitted', $openItem['status']);
+        $this->assertSame('open', $openItem['tone']);
+        $this->assertSame('1h 30m', $openItem['time_label']);
+        $this->assertStringContainsString('Opened before these dates', (string) $openItem['note']);
+        $this->assertSame($pendingAssignment->id, $openItem['assignment_id']);
+
+        $doneDay = $byDate[now()->subDays(2)->toDateString()];
+        $doneItem = collect($doneDay['items'])->firstWhere('title', 'S901');
+        $this->assertNotNull($doneItem);
+        $this->assertSame('Submitted', $doneItem['status']);
+        $this->assertSame('done', $doneItem['tone']);
+        $this->assertSame('10 min', $doneItem['time_label']);
+    }
+
     public function test_send_progress_summary_email(): void
     {
         Mail::fake();

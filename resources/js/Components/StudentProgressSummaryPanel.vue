@@ -1,14 +1,13 @@
 <script setup>
 import InputError from '@/Components/InputError.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
-import ProgressSummaryTables from '@/Components/ProgressSummaryTables.vue';
 import TextInput from '@/Components/TextInput.vue';
 import {
     buildWhatsAppUrl,
     copyWhatsAppMessage,
     formatDisplayMobile,
 } from '@/utils/whatsapp';
-import { useForm, usePage } from '@inertiajs/vue3';
+import { Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps({
@@ -268,6 +267,7 @@ const downloadPdf = () => {
                         <p class="font-medium text-teal-950">WhatsApp report for these dates</p>
                         <p class="mt-1 text-sm text-teal-900">
                             Logins, worksheets by chapter, score, and anything below 80%. Sent to notify mobiles and the coaching teacher.
+                            The list under the message is only for you — it shows what they actually did on login days.
                         </p>
                     </div>
                     <button
@@ -304,6 +304,65 @@ const downloadPdf = () => {
                     v-if="whatsappPreview"
                     class="mt-4 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-white p-3 text-xs text-gray-700"
                 >{{ whatsappPreview }}</pre>
+                <div
+                    v-if="!previewLoading && previewSummary?.login_activity"
+                    class="mt-4 rounded-md border border-teal-100 bg-white p-3"
+                >
+                    <p class="text-sm font-medium text-gray-900">What they did while logged in</p>
+                    <p class="mt-1 text-sm text-gray-800">{{ previewSummary.login_activity.headline }}</p>
+                    <p class="mt-1 text-xs text-gray-500">{{ previewSummary.login_activity.note }}</p>
+                    <div
+                        v-if="previewSummary.login_activity.days?.length"
+                        class="mt-3 max-h-96 space-y-3 overflow-auto"
+                    >
+                        <div
+                            v-for="day in previewSummary.login_activity.days"
+                            :key="day.date"
+                            class="rounded-md border border-gray-200"
+                        >
+                            <p class="border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-teal-900">
+                                {{ day.date_label }}
+                                <span v-if="!day.logged_in" class="font-normal normal-case text-gray-500">· work recorded, no login row</span>
+                            </p>
+                            <p v-if="!day.items?.length" class="px-3 py-2 text-sm text-gray-600">
+                                Logged in. No worksheet, drill, or concept work on this day.
+                            </p>
+                            <ul v-else class="divide-y divide-gray-100">
+                                <li
+                                    v-for="(item, index) in day.items"
+                                    :key="`${day.date}-${item.kind}-${item.assignment_id || index}`"
+                                    class="px-3 py-2"
+                                >
+                                    <div class="flex flex-wrap items-start justify-between gap-2">
+                                        <p class="text-sm font-semibold text-gray-900">{{ item.title }}</p>
+                                        <p
+                                            class="text-xs font-semibold"
+                                            :class="item.tone === 'done' ? 'text-emerald-700' : 'text-amber-800'"
+                                        >
+                                            {{ item.status }}
+                                        </p>
+                                    </div>
+                                    <p v-if="item.detail" class="text-xs text-gray-600">{{ item.detail }}</p>
+                                    <p class="mt-1 text-xs text-gray-700">
+                                        <span v-if="item.progress">{{ item.progress }}</span>
+                                        <span v-if="item.progress && item.time_label"> · </span>
+                                        <span v-if="item.time_label">{{ item.time_label }}</span>
+                                        <span v-if="(item.progress || item.time_label) && item.when_label"> · </span>
+                                        <span v-if="item.when_label">{{ item.when_label }}</span>
+                                    </p>
+                                    <p v-if="item.note" class="mt-1 text-xs text-amber-800">{{ item.note }}</p>
+                                    <Link
+                                        v-if="item.assignment_id"
+                                        :href="route('admin.set-assignments.show', item.assignment_id)"
+                                        class="mt-1 inline-block text-xs font-medium text-teal-800 hover:underline"
+                                    >
+                                        Open this worksheet
+                                    </Link>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
                 <p v-if="whatsappRecipientCount === 0" class="mt-3 text-sm text-amber-800">
                     Tick Notify on a parent mobile, or assign a coaching teacher with a mobile, before sending.
                 </p>
@@ -321,14 +380,7 @@ const downloadPdf = () => {
                 <InputError :message="form.errors.mentor_remark" class="mt-1" />
             </div>
 
-            <div>
-                <div class="mb-2 flex items-center justify-between gap-2">
-                    <p class="text-sm font-medium text-gray-700">Preview</p>
-                    <p v-if="previewLoading" class="text-xs text-gray-500">Loading…</p>
-                </div>
-                <p v-if="previewError" class="mb-2 text-sm text-rose-700">{{ previewError }}</p>
-                <ProgressSummaryTables :summary="previewSummary" :can-deassign="true" />
-            </div>
+            <p v-if="previewError" class="text-sm text-rose-700">{{ previewError }}</p>
 
             <div v-if="form.send_email" class="rounded-lg border border-indigo-100 bg-indigo-50/50 p-4">
                 <p class="text-sm font-medium text-indigo-900">Email recipients</p>

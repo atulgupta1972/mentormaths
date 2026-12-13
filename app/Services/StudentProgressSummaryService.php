@@ -14,6 +14,7 @@ use App\Support\ProgressSummaryChartImage;
 use App\Support\ProgressSummaryTable;
 use App\Support\ScoreLabel;
 use App\Support\StudentEngagementMetrics;
+use App\Support\StudentLoginActivity;
 use App\Support\WorksheetDeliveryMode;
 use Carbon\Carbon;
 
@@ -154,6 +155,7 @@ class StudentProgressSummaryService
             'period_filtered' => $periodStart !== null,
             'mentor_remark' => $remark,
             'engagement' => $engagement,
+            'login_activity' => StudentLoginActivity::forEnrollment($enrollment, $engagementFrom, $asOf),
             'completed' => $completed,
             'completed_by_chapter' => ProgressSummaryTable::groupByChapter($completed, 'submitted_at'),
             'completed_by_date' => ProgressSummaryTable::groupByDate($completed),
