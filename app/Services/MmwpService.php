@@ -34,7 +34,7 @@ class MmwpService
         $version = $chapter?->syllabusVersion;
         $classLabel = trim((string) ($options['class_label'] ?? $version?->gradeLevel?->name ?? 'Class'));
         $chapterLabel = trim((string) ($options['chapter_label'] ?? ($chapter
-            ? 'Ch '.$chapter->chapter_number.' '.$chapter->name
+            ? $this->chapterLabel($chapter)
             : 'Chapter')));
 
         $topics = $chapter?->topics?->pluck('name')->filter()->values()->all() ?? [];
@@ -109,7 +109,8 @@ PROMPT;
     public function parseImport(string $raw): array
     {
         $json = trim($raw);
-        if (preg_match('/^```(?:json)?\s*([\s\S]*?)```\s*$/i', $json, $match) === 1) {
+        $json = preg_replace('/^\xEF\xBB\xBF/', '', $json) ?? $json;
+        if (preg_match('/```(?:json)?\s*([\s\S]*?)```/i', $json, $match) === 1) {
             $json = trim($match[1]);
         }
 
@@ -117,10 +118,16 @@ PROMPT;
         if (! is_array($data)) {
             if (preg_match('/\{\s*"cases"\s*:\s*\[[\s\S]*\]\s*\}/', $json, $match) === 1) {
                 $data = json_decode($match[0], true);
+            } elseif (preg_match('/\[[\s\S]*\]/', $json, $match) === 1) {
+                $data = json_decode($match[0], true);
             }
         }
+        if (is_array($data) && array_is_list($data)) {
+            $data = ['cases' => $data];
+        }
         if (! is_array($data) || ! is_array($data['cases'] ?? null) || $data['cases'] === []) {
-            throw new InvalidArgumentException('Paste MMWP JSON with a "cases" array.');
+            $reason = json_last_error() !== JSON_ERROR_NONE ? ' '.json_last_error_msg().'.' : '';
+            throw new InvalidArgumentException('Paste MMWP JSON with a "cases" array.'.$reason);
         }
 
         $cases = [];
@@ -129,8 +136,13 @@ PROMPT;
                 throw new InvalidArgumentException('Case '.($index + 1).' is not an object.');
             }
             $title = trim((string) ($case['title'] ?? ''));
-            $stem = trim((string) ($case['stem'] ?? ''));
-            $parts = is_array($case['parts'] ?? null) ? $case['parts'] : [];
+            $stem = trim((string) ($case['stem'] ?? $case['situation'] ?? ''));
+            $parts = [];
+            if (is_array($case['parts'] ?? null)) {
+                $parts = $case['parts'];
+            } elseif (is_array($case['questions'] ?? null)) {
+                $parts = $case['questions'];
+            }
             if ($title === '' || $stem === '') {
                 throw new InvalidArgumentException('Case '.($index + 1).' needs a title and a stem.');
             }
@@ -143,9 +155,10 @@ PROMPT;
                 if (! is_array($part)) {
                     throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' is invalid.');
                 }
-                $question = trim((string) ($part['question'] ?? $part['question_text'] ?? ''));
-                $answer = trim((string) ($part['correct_answer'] ?? $part['answer'] ?? ''));
-                $format = strtolower(trim((string) ($part['answer_format'] ?? 'integer')));
+                $question = $this->normalizeBlank(trim((string) ($part['question'] ?? $part['question_text'] ?? '')));
+                $rawAnswer = $part['correct_answer'] ?? $part['answer'] ?? '';
+                $answer = is_scalar($rawAnswer) ? trim((string) $rawAnswer) : '';
+                $format = $this->normalizeAnswerFormat((string) ($part['answer_format'] ?? 'integer'));
                 if ($question === '' || $answer === '') {
                     throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' needs a question and answer.');
                 }
@@ -155,8 +168,11 @@ PROMPT;
                 if (! in_array($format, ['integer', 'decimal', 'fraction', 'text'], true)) {
                     throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' has an unknown answer_format.');
                 }
+                if (mb_strlen($answer) > 255) {
+                    throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' answer is too long.');
+                }
                 $cleanParts[] = [
-                    'part_label' => trim((string) ($part['label'] ?? $part['part_label'] ?? '('.($partIndex + 1).')')),
+                    'part_label' => mb_substr(trim((string) ($part['label'] ?? $part['part_label'] ?? '('.($partIndex + 1).')')), 0, 40),
                     'question_text' => $question,
                     'answer_format' => $format,
                     'correct_answer' => $answer,
@@ -168,9 +184,9 @@ PROMPT;
             }
 
             $cases[] = [
-                'title' => $title,
-                'topic' => trim((string) ($case['topic'] ?? '')),
-                'difficulty' => trim((string) ($case['difficulty'] ?? 'Medium')) ?: 'Medium',
+                'title' => mb_substr($title, 0, 255),
+                'topic' => mb_substr(trim((string) ($case['topic'] ?? '')), 0, 255),
+                'difficulty' => mb_substr(trim((string) ($case['difficulty'] ?? 'Medium')) ?: 'Medium', 0, 20),
                 'stem' => $stem,
                 'parts' => $cleanParts,
             ];
@@ -190,38 +206,51 @@ PROMPT;
             throw new InvalidArgumentException('Choose the class chapter before saving MMWP cases.');
         }
 
-        $saved = [];
-        $sort = (int) MmwpCase::query()->max('sort_order');
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($cases, $chapter, $userId) {
+            $saved = [];
+            $sort = (int) MmwpCase::query()->max('sort_order');
 
-        foreach ($cases as $case) {
-            $sort++;
-            $slug = $this->uniqueSlug($case['title']);
-            $row = MmwpCase::query()->create([
-                'slug' => $slug,
-                'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
-                'syllabus_chapter_id' => $chapter->id,
-                'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
-                'chapter_label' => 'Ch '.$chapter->chapter_number.' · '.$chapter->name,
-                'topic' => $case['topic'] ?: null,
-                'title' => $case['title'],
-                'stem' => $case['stem'],
-                'difficulty' => $case['difficulty'],
-                'status' => MmwpCase::STATUS_PUBLISHED,
-                'sort_order' => $sort,
-                'created_by' => $userId,
-            ]);
-
-            foreach ($case['parts'] as $partIndex => $part) {
-                $row->parts()->create([
-                    ...$part,
-                    'sort_order' => $partIndex + 1,
+            foreach ($cases as $case) {
+                $sort++;
+                $slug = $this->uniqueSlug($case['title']);
+                $row = MmwpCase::query()->create([
+                    'slug' => $slug,
+                    'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+                    'syllabus_chapter_id' => $chapter->id,
+                    'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
+                    'chapter_label' => $this->chapterLabel($chapter),
+                    'topic' => $case['topic'] ?: null,
+                    'title' => $case['title'],
+                    'stem' => $case['stem'],
+                    'difficulty' => $case['difficulty'],
+                    'status' => MmwpCase::STATUS_PUBLISHED,
+                    'sort_order' => $sort,
+                    'created_by' => $userId,
                 ]);
+
+                foreach ($case['parts'] as $partIndex => $part) {
+                    $row->parts()->create([
+                        ...$part,
+                        'part_label' => mb_substr((string) ($part['part_label'] ?? '('.($partIndex + 1).')'), 0, 40),
+                        'sort_order' => $partIndex + 1,
+                    ]);
+                }
+
+                $saved[] = $row->load('parts');
             }
 
-            $saved[] = $row->load('parts');
-        }
+            return $saved;
+        });
+    }
 
-        return $saved;
+    public function chapterLabel(SyllabusChapter $chapter): string
+    {
+        $number = trim((string) $chapter->chapter_number);
+        $alreadyNumbered = preg_match('/(?:^|[\s\-])ch(?:apter)?\.?\s*-?\s*\d+/i', $number) === 1
+            || preg_match('/^ch\d/i', $number) === 1;
+        $prefix = $alreadyNumbered ? $number : 'Ch '.$number;
+
+        return mb_substr(trim($prefix.' · '.$chapter->name), 0, 255);
     }
 
     /**
@@ -345,7 +374,7 @@ PROMPT;
                 'grade_level_id' => $chapter->syllabusVersion?->grade_level_id,
                 'label' => trim(($chapter->syllabusVersion?->board?->code ?? '').' '
                     .($chapter->syllabusVersion?->gradeLevel?->name ?? '')
-                    .' — Ch '.$chapter->chapter_number.' '.$chapter->name),
+                    .' — '.$this->chapterLabel($chapter)),
             ])
             ->values()
             ->all();
@@ -386,7 +415,7 @@ PROMPT;
                     'class_label' => $chapter->syllabusVersion?->gradeLevel?->name,
                     'chapter_number' => $chapter->chapter_number,
                     'name' => $chapter->name,
-                    'chapter_label' => 'Ch '.$chapter->chapter_number.' · '.$chapter->name,
+                    'chapter_label' => $this->chapterLabel($chapter),
                     'cases_count' => $casesCount,
                     'status' => $casesCount > 0 ? 'done' : 'pending',
                 ];
@@ -617,6 +646,26 @@ PROMPT;
         return $this->normalizeLoose($part->correct_answer) === $this->normalizeLoose($studentAnswer);
     }
 
+    private function normalizeBlank(string $question): string
+    {
+        $question = preg_replace('/_{2,}/', '____', $question) ?? $question;
+        $question = preg_replace('/\[\s*blank\s*\]|\(\s*blank\s*\)|□+|▢+|＿+/iu', '____', $question) ?? $question;
+
+        return $question;
+    }
+
+    private function normalizeAnswerFormat(string $format): string
+    {
+        $format = strtolower(trim($format));
+
+        return match ($format) {
+            'number', 'numeric', 'whole', 'whole number', 'int', 'integer' => 'integer',
+            'float', 'real' => 'decimal',
+            'string', 'word', 'words', 'expression', 'algebraic', 'algebra', 'expr', 'polynomial', 'text' => 'text',
+            default => $format,
+        };
+    }
+
     private function normalizeLoose(string $value): string
     {
         $text = strtolower(trim($value));
@@ -627,11 +676,12 @@ PROMPT;
 
     private function uniqueSlug(string $title): string
     {
-        $base = Str::slug($title) ?: 'mmwp-case';
+        $base = mb_substr(Str::slug($title) ?: 'mmwp-case', 0, 160);
         $slug = $base;
         $n = 2;
         while (MmwpCase::query()->where('slug', $slug)->exists()) {
-            $slug = $base.'-'.$n;
+            $suffix = '-'.$n;
+            $slug = mb_substr($base, 0, 180 - mb_strlen($suffix)).$suffix;
             $n++;
         }
 

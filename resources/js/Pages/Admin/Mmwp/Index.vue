@@ -19,6 +19,7 @@ const props = defineProps({
     targetCount: { type: [Number, String], default: 5 },
     focus: { type: String, default: '' },
     pageError: { type: String, default: null },
+    oldJson: { type: String, default: '' },
 });
 
 const page = usePage();
@@ -28,7 +29,7 @@ const chapterId = ref(props.selectedChapterId ? String(props.selectedChapterId) 
 const statusFilter = ref('all');
 const total = ref(Number(props.targetCount) || 5);
 const focus = ref(props.focus || '');
-const jsonInput = ref('');
+const jsonInput = ref(props.oldJson || '');
 const copied = ref(false);
 
 const promptForm = useForm({
@@ -151,10 +152,10 @@ const grouped = computed(() => props.cases);
                 {{ page.props.flash.success }}
             </p>
             <p
-                v-if="page.props.flash?.error || pageError"
+                v-if="page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total"
                 class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
             >
-                {{ page.props.flash?.error || pageError }}
+                {{ page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total }}
             </p>
 
             <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">

@@ -254,6 +254,139 @@ class MmwpBankTest extends TestCase
                 )));
     }
 
+    public function test_admin_can_import_ten_cases_for_one_chapter(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $cases = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $cases[] = [
+                'title' => 'Garden case '.$i,
+                'topic' => 'Simple equations',
+                'difficulty' => $i === 1 ? 'Easy' : 'Medium',
+                'stem' => 'A garden uses x posts and '.$i.' extra posts.',
+                'parts' => [
+                    [
+                        'label' => '(i)',
+                        'question' => 'The extra posts are ___.',
+                        'answer_format' => 'number',
+                        'correct_answer' => (string) $i,
+                        'method_hint' => 'Read the extra posts from the stem.',
+                        'explanation' => 'The extra posts are '.$i.'.',
+                        'marks' => 1,
+                    ],
+                    [
+                        'label' => '(ii)',
+                        'question' => 'The equation uses ____.',
+                        'answer_format' => 'text',
+                        'correct_answer' => 'x',
+                        'method_hint' => 'Use one variable.',
+                        'explanation' => 'The unknown is x.',
+                        'marks' => 1,
+                    ],
+                ],
+            ];
+        }
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode(['cases' => $cases]),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(10, MmwpCase::query()->where('syllabus_chapter_id', $chapter->id)->count());
+    }
+
+    public function test_import_accepts_expression_answers_and_short_blanks(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $chapter->update([
+            'chapter_number' => 'CH4',
+            'name' => 'Expressions of Algebra',
+        ]);
+
+        $this->actingAs($admin)
+            ->from(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'Stationery bill',
+                        'topic' => 'Algebraic expressions',
+                        'difficulty' => 'Medium',
+                        'stem' => 'A shop sells x pens at Rs 12 each and 3 notebooks.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The cost of the pens is ___.',
+                                'answer_format' => 'expression',
+                                'correct_answer' => '12x',
+                                'method_hint' => 'Multiply the number of pens by the price.',
+                                'explanation' => 'x pens at Rs 12 cost 12x.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The total bill is [blank].',
+                                'answer_format' => 'algebraic',
+                                'correct_answer' => '12x+36',
+                                'method_hint' => 'Add the notebook cost.',
+                                'explanation' => '12x + 36.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $case = MmwpCase::query()->where('title', 'Stationery bill')->firstOrFail();
+        $this->assertSame('CH4 · Expressions of Algebra', $case->chapter_label);
+        $this->assertSame('text', $case->parts()->orderBy('sort_order')->value('answer_format'));
+        $this->assertStringContainsString('____', $case->parts()->orderBy('sort_order')->value('question_text'));
+    }
+
+    public function test_failed_import_keeps_the_pasted_json_and_shows_the_reason(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $json = '{"cases":[{"title":"Broken case","stem":"A short stem.","parts":[]}]}';
+
+        $this->actingAs($admin)
+            ->from(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => $json,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->where('pageError', 'Case 1 needs at least 2 fill-blank parts.')
+                ->where('oldJson', $json));
+    }
+
+    public function test_chapter_label_does_not_double_ch_prefix(): void
+    {
+        $chapter = $this->class7Chapter();
+        $chapter->chapter_number = 'P2 CH2';
+        $chapter->name = 'Operations with Integers';
+
+        $this->assertSame(
+            'P2 CH2 · Operations with Integers',
+            app(MmwpService::class)->chapterLabel($chapter),
+        );
+    }
+
     public function test_import_without_chapter_is_rejected(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);

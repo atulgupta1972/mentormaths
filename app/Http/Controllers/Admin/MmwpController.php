@@ -88,12 +88,13 @@ class MmwpController extends Controller
                 'id' => $chapter->id,
                 'label' => ($chapter->syllabusVersion?->board?->code ?? '').' '
                     .($chapter->syllabusVersion?->gradeLevel?->name ?? '')
-                    .' · Ch '.$chapter->chapter_number.' '.$chapter->name,
+                    .' · '.$this->mmwp->chapterLabel($chapter),
             ] : null,
             'cursorPrompt' => session('mmwp_cursor_prompt'),
             'targetCount' => session('mmwp_target_count', 5),
             'focus' => session('mmwp_focus', ''),
             'pageError' => session('error'),
+            'oldJson' => (string) old('json', ''),
         ]);
     }
 
@@ -134,14 +135,18 @@ class MmwpController extends Controller
             $cases = $this->mmwp->parseImport($validated['json']);
             $saved = $this->mmwp->saveCases($cases, $chapter, $request->user()?->id);
         } catch (\InvalidArgumentException $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withInput()->with('error', 'Could not save these MMWP cases. '.$e->getMessage());
         }
 
         $class = $chapter->syllabusVersion?->gradeLevel?->name ?: 'the class';
 
         return redirect()
             ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
-            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · Ch '.$chapter->chapter_number.' '.$chapter->name.'.');
+            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).'.');
     }
 
     public function play(MmwpCase $mmwp): Response
