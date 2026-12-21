@@ -45,9 +45,8 @@ const saveForm = useForm({
 });
 
 const linkForm = useForm({
-    syllabus_chapter_id: '',
+    syllabus_chapter_id: props.selectedChapterId || '',
 });
-const linkChapter = ref({});
 
 watch(() => [props.selectedBoardId, props.selectedGradeId, props.selectedChapterId], () => {
     boardId.value = props.selectedBoardId ? String(props.selectedBoardId) : '';
@@ -123,13 +122,11 @@ const saveCases = () => {
     saveForm.post(route('admin.mmwp.store'));
 };
 
-const saveUnlinkedCase = (item) => {
-    const selected = linkChapter.value[item.id] || chapterId.value;
-    if (!selected) {
+const saveUnlinkedCases = () => {
+    if (!linkForm.syllabus_chapter_id) {
         return;
     }
-    linkForm.syllabus_chapter_id = selected;
-    linkForm.post(route('admin.mmwp.link', item.id));
+    linkForm.post(route('admin.mmwp.link-unlinked'));
 };
 
 const openChapter = (id) => {
@@ -369,9 +366,31 @@ const grouped = computed(() => props.cases);
                         {{ showUnlinked ? 'Unlinked starter cases' : 'Bank' }} · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
                 </div>
-                <p v-if="showUnlinked" class="border-b border-slate-100 px-4 py-2 text-sm text-slate-600">
-                    These cases were first saved as Class 4 with no syllabus chapter. Choose the correct class above, then save each case to its chapter.
-                </p>
+                <div v-if="showUnlinked" class="border-b border-slate-100 px-4 py-3">
+                    <p class="text-sm text-slate-600">
+                        These cases were first saved as Class 4 with no syllabus chapter. Choose the class above, then save all {{ grouped.length }} to one chapter.
+                    </p>
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <select
+                            v-model="linkForm.syllabus_chapter_id"
+                            class="min-w-[18rem] rounded-md border-slate-300 text-sm"
+                            :disabled="!chapters.length"
+                        >
+                            <option value="">{{ chapters.length ? 'Choose chapter for all starter cases' : 'Choose a class first' }}</option>
+                            <option v-for="chapterOption in chapters" :key="chapterOption.id" :value="String(chapterOption.id)">
+                                {{ chapterOption.label }}
+                            </option>
+                        </select>
+                        <button
+                            type="button"
+                            class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                            :disabled="linkForm.processing || !linkForm.syllabus_chapter_id || !grouped.length"
+                            @click="saveUnlinkedCases"
+                        >
+                            Save all {{ grouped.length }} to this chapter
+                        </button>
+                    </div>
+                </div>
                 <p v-if="!grouped.length" class="px-4 py-4 text-sm text-slate-500">
                     No MMWP cases for this filter yet.
                 </p>
@@ -387,26 +406,6 @@ const grouped = computed(() => props.cases);
                             </p>
                             <p class="font-semibold text-slate-900">{{ item.title }}</p>
                             <p class="text-sm text-slate-500">{{ item.parts_count }} blanks · {{ item.status }}</p>
-                            <div v-if="!item.syllabus_chapter_id" class="mt-2 flex flex-wrap items-center gap-2">
-                                <select
-                                    v-model="linkChapter[item.id]"
-                                    class="min-w-[16rem] rounded-md border-slate-300 text-sm"
-                                    :disabled="!chapters.length"
-                                >
-                                    <option value="">{{ chapters.length ? 'Choose chapter to save' : 'Choose a class first' }}</option>
-                                    <option v-for="chapterOption in chapters" :key="chapterOption.id" :value="String(chapterOption.id)">
-                                        {{ chapterOption.label }}
-                                    </option>
-                                </select>
-                                <button
-                                    type="button"
-                                    class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50"
-                                    :disabled="linkForm.processing || !(linkChapter[item.id] || chapterId)"
-                                    @click="saveUnlinkedCase(item)"
-                                >
-                                    Save to chapter
-                                </button>
-                            </div>
                         </div>
                         <Link
                             :href="item.play_url"

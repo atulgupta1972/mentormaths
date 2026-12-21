@@ -260,6 +260,24 @@ PROMPT;
         return $case->refresh();
     }
 
+    public function linkUnlinkedCases(SyllabusChapter $chapter): int
+    {
+        $chapter->loadMissing('syllabusVersion.gradeLevel');
+        if (! $chapter->syllabusVersion?->grade_level_id) {
+            throw new InvalidArgumentException('Choose the class chapter before saving these MMWP cases.');
+        }
+
+        return MmwpCase::query()
+            ->whereNull('syllabus_chapter_id')
+            ->update([
+                'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+                'syllabus_chapter_id' => $chapter->id,
+                'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
+                'chapter_label' => $this->chapterLabel($chapter),
+                'updated_at' => now(),
+            ]);
+    }
+
     public function chapterLabel(SyllabusChapter $chapter): string
     {
         $number = trim((string) $chapter->chapter_number);
