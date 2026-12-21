@@ -699,7 +699,7 @@ PROMPT;
     public function casesForSyllabusChapters(array $chapterIds, ?User $user = null): array
     {
         $chapterIds = array_values(array_unique(array_filter(array_map('intval', $chapterIds))));
-        if ($chapterIds === []) {
+        if ($chapterIds === [] || ! Schema::hasTable('mmwp_cases')) {
             return [];
         }
 
@@ -717,8 +717,8 @@ PROMPT;
             $chapterId = (int) $case->syllabus_chapter_id;
             $grouped[$chapterId][] = [
                 'id' => $case->id,
-                'title' => $case->title,
-                'topic' => $case->topic,
+                'title' => mb_convert_encoding((string) $case->title, 'UTF-8', 'UTF-8'),
+                'topic' => $case->topic !== null ? mb_convert_encoding((string) $case->topic, 'UTF-8', 'UTF-8') : null,
                 'difficulty' => $case->difficulty,
                 'parts_count' => $case->parts_count,
                 'open_url' => $student

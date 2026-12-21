@@ -253,6 +253,12 @@ const sendReminders = () => {
                     </div>
 
                     <div v-else class="space-y-4">
+                        <div
+                            v-if="classCoverage.load_error"
+                            class="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+                        >
+                            Could not load every study-plan detail. {{ classCoverage.load_error }}
+                        </div>
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <p class="text-sm text-slate-700">
                                 <span class="font-semibold">{{ selectedStudent.name }}</span>

@@ -86,16 +86,22 @@ class SchoolStudyPlanController extends Controller
                     'id' => $enrollment->student_id,
                     'name' => $enrollment->student?->name,
                 ];
-                $classCoverage = $this->coverageService->forEnrollment($enrollment);
-                $context = [
-                    'grade_name' => $enrollment->gradeLevel?->name,
-                    'board_name' => $enrollment->board?->name,
-                ];
+                try {
+                    $classCoverage = $this->coverageService->forEnrollment($enrollment);
+                    $context = [
+                        'grade_name' => $enrollment->gradeLevel?->name,
+                        'board_name' => $enrollment->board?->name,
+                    ];
 
-                $examPlans = $this->examPlanService->plansForEnrollment($enrollment, true)->values()->all();
-                $split = $this->examPlanService->splitPlansByTiming(collect($examPlans));
-                $upcomingExams = $split['upcoming']->values()->all();
-                $syllabusChapters = $this->examPlanService->chapterOptionsForEnrollment($enrollment)->values()->all();
+                    $examPlans = $this->examPlanService->plansForEnrollment($enrollment, true)->values()->all();
+                    $split = $this->examPlanService->splitPlansByTiming(collect($examPlans));
+                    $upcomingExams = $split['upcoming']->values()->all();
+                    $syllabusChapters = $this->examPlanService->chapterOptionsForEnrollment($enrollment)->values()->all();
+                } catch (\Throwable $e) {
+                    report($e);
+                    $classCoverage = \App\Services\ClassCoverageService::emptyPayload();
+                    $classCoverage['load_error'] = $e->getMessage();
+                }
             }
         }
 

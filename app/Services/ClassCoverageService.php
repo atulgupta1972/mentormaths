@@ -46,6 +46,39 @@ class ClassCoverageService
             return self::emptyPayload($emptyColumns);
         }
 
+        try {
+            return $this->assembleForEnrollment($enrollment, $withLiveSummary);
+        } catch (Throwable $e) {
+            Log::error('Class coverage failed to load.', [
+                'enrollment_id' => $enrollment->id,
+                'message' => $e->getMessage(),
+            ]);
+
+            try {
+                return $this->fallbackForEnrollment($enrollment, $e->getMessage());
+            } catch (Throwable $fallbackError) {
+                Log::error('Class coverage fallback failed.', [
+                    'enrollment_id' => $enrollment->id,
+                    'message' => $fallbackError->getMessage(),
+                ]);
+
+                $payload = self::emptyPayload($emptyColumns);
+                $payload['load_error'] = $e->getMessage();
+
+                return $payload;
+            }
+        }
+    }
+
+    /**
+     * @return array{
+     *     chapters: list<array<string, mixed>>,
+     *     under_study_chapter_id: int|null,
+     *     availability_columns: list<array{key: string, label: string, short: string}>
+     * }
+     */
+    private function assembleForEnrollment(StudentEnrollment $enrollment, bool $withLiveSummary = true): array
+    {
         $chapterOptions = $this->examPlanService->chapterOptionsForEnrollment($enrollment);
 
         $coverages = StudentChapterCoverage::query()
@@ -182,7 +215,65 @@ class ClassCoverageService
             'additional_groups' => $additionalGroups,
             'chapter_choices' => $chapterChoices,
             'study_plan_performance' => $this->studyPlanPerformanceFromStoredChapterMetrics($chapters),
+            'load_error' => null,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function fallbackForEnrollment(StudentEnrollment $enrollment, string $message): array
+    {
+        $chapterOptions = $this->examPlanService->chapterOptionsForEnrollment($enrollment);
+        $coverages = StudentChapterCoverage::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->whereIn('syllabus_chapter_id', $chapterOptions->pluck('id'))
+            ->get()
+            ->keyBy('syllabus_chapter_id');
+        $termsByChapter = StudentChapterTerm::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->whereIn('syllabus_chapter_id', $chapterOptions->pluck('id'))
+            ->pluck('term', 'syllabus_chapter_id');
+
+        $underStudyId = null;
+        $chapters = $chapterOptions->values()->map(function (array $chapter) use ($coverages, $termsByChapter, &$underStudyId) {
+            $coverage = $coverages->get($chapter['id']);
+            $isUnderStudy = $coverage?->status === StudentChapterCoverage::STATUS_UNDER_STUDY;
+            if ($isUnderStudy) {
+                $underStudyId = (int) $chapter['id'];
+            }
+
+            return [
+                'id' => $chapter['id'],
+                'chapter_number' => $chapter['chapter_number'],
+                'name' => $chapter['name'],
+                'label' => $chapter['label'],
+                'topics' => collect($chapter['topics'] ?? [])->pluck('name')->values()->all(),
+                'topics_label' => collect($chapter['topics'] ?? [])->pluck('name')->implode(', '),
+                'studied' => $coverage?->status === StudentChapterCoverage::STATUS_STUDIED,
+                'under_study' => $isUnderStudy,
+                'term' => ($term = $termsByChapter->get($chapter['id'])) !== null ? (int) $term : null,
+                'availability' => [],
+                'items' => [],
+                'performance' => null,
+                'concept_learn' => null,
+                'mmm_cards' => [],
+                'mmwp_cases' => [],
+                'mmwp_set' => null,
+                'mmwp_catalog_url' => null,
+            ];
+        })->values()->all();
+
+        $payload = self::emptyPayload($this->defaultAvailabilityColumns());
+        $payload['chapters'] = $chapters;
+        $payload['under_study_chapter_id'] = $underStudyId;
+        $payload['chapter_choices'] = collect($chapters)->map(fn (array $chapter) => [
+            'id' => (int) $chapter['id'],
+            'label' => (string) ($chapter['label'] ?? $chapter['name'] ?? 'Chapter'),
+        ])->values()->all();
+        $payload['load_error'] = $message;
+
+        return $payload;
     }
 
     /**
@@ -294,6 +385,7 @@ class ClassCoverageService
             'additional_groups' => [],
             'chapter_choices' => [],
             'study_plan_performance' => null,
+            'load_error' => null,
         ];
     }
 

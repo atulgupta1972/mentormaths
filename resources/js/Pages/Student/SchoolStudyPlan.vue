@@ -64,6 +64,9 @@ const termsGateBlocking = computed(() => (
                 <div v-if="page.props.flash?.error" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
                     {{ page.props.flash.error }}
                 </div>
+                <div v-if="classCoverage.load_error" class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                    Could not load every study-plan detail. Please try again in a moment.
+                </div>
 
                 <section
                     v-if="termsGateBlocking"

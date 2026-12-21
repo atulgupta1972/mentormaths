@@ -317,7 +317,11 @@ class MmwpBankTest extends TestCase
         $this->actingAs($admin)
             ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
             ->get(route('admin.school-study-plan.index', ['student_id' => $student->id]))
-            ->assertOk();
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/SchoolStudyPlan/Index')
+                ->has('classCoverage.chapters', 1)
+                ->where('classCoverage.load_error', null));
 
         $this->actingAs($user)
             ->get(route('student.mmwp.catalog'))

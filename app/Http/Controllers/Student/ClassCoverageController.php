@@ -28,19 +28,28 @@ class ClassCoverageController extends Controller
         $enrollment = $request->user()->student?->currentEnrollment();
         $enrollment?->loadMissing(['gradeLevel:id,name', 'board:id,name']);
         $examPlans = ['upcoming' => [], 'past' => []];
-        if ($enrollment) {
-            $plans = $this->examPlanService->plansForEnrollment($enrollment);
-            $split = $this->examPlanService->splitPlansByTiming($plans);
-            $examPlans = [
-                'upcoming' => $split['upcoming']->values()->all(),
-                'past' => $split['past']->values()->all(),
-            ];
+        $classCoverage = $this->coverageService->forEnrollment($enrollment);
+        $chapterTermMapGate = ['required' => false, 'satisfied' => true, 'message' => null];
+
+        try {
+            if ($enrollment) {
+                $plans = $this->examPlanService->plansForEnrollment($enrollment);
+                $split = $this->examPlanService->splitPlansByTiming($plans);
+                $examPlans = [
+                    'upcoming' => $split['upcoming']->values()->all(),
+                    'past' => $split['past']->values()->all(),
+                ];
+            }
+            $chapterTermMapGate = $this->chapterTermMapGate->statusForEnrollment($enrollment);
+        } catch (\Throwable $e) {
+            report($e);
+            $classCoverage['load_error'] = $classCoverage['load_error'] ?: 'Could not load every study-plan detail.';
         }
 
         return Inertia::render('Student/SchoolStudyPlan', [
-            'classCoverage' => $this->coverageService->forEnrollment($enrollment),
+            'classCoverage' => $classCoverage,
             'upcomingExams' => $examPlans['upcoming'],
-            'chapterTermMapGate' => $this->chapterTermMapGate->statusForEnrollment($enrollment),
+            'chapterTermMapGate' => $chapterTermMapGate,
             'context' => [
                 'grade_name' => $enrollment?->gradeLevel?->name,
                 'board_name' => $enrollment?->board?->name,
