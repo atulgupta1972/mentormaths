@@ -722,9 +722,11 @@ class StudentChapterSummaryService
 
         $setNumber = $worksheet->set_number ?: 1;
         // Written homework: show clear sheet number (not a cryptic B1/W1 chip).
-        $shortLabel = $worksheet->isWritten()
-            ? 'Sheet '.$setNumber
-            : "{$prefix}{$setNumber}";
+        $shortLabel = $worksheet->isMmwp()
+            ? 'MMWP'
+            : ($worksheet->isWritten()
+                ? 'Sheet '.$setNumber
+                : "{$prefix}{$setNumber}");
         $statusMeta = $this->statusMeta($progress, $assignment !== null);
 
         $poolPending = (int) ($progress['pool_metrics']['pending_remedial'] ?? 0);
@@ -769,6 +771,8 @@ class StudentChapterSummaryService
             'is_revision' => false,
             'revision_number' => 0,
             'can_start_revision' => false,
+            'is_mmwp' => $worksheet->isMmwp(),
+            'kind_label' => $worksheet->isMmwp() ? 'Word problems' : null,
         ];
     }
 
@@ -847,6 +851,7 @@ class StudentChapterSummaryService
             'can_start_revision' => ($statusMeta['status'] ?? null) === 'done',
             'textbook_id' => $textbookId,
             'textbook_name' => $textbookName,
+            'is_mmwp' => $worksheet->isMmwp(),
         ];
 
         return [$item];

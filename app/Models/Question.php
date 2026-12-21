@@ -27,6 +27,7 @@ class Question extends Model
 
     protected $fillable = [
         'syllabus_topic_id',
+        'mmwp_part_id',
         'type',
         'question_text',
         'diagram_path',

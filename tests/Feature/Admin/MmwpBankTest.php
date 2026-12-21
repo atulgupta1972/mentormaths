@@ -196,6 +196,19 @@ class MmwpBankTest extends TestCase
         $this->assertNotNull($chapterRow);
         $this->assertCount(1, $chapterRow['mmwp_cases']);
         $this->assertSame('School garden fence', $chapterRow['mmwp_cases'][0]['title']);
+        $this->assertNotNull($chapterRow['mmwp_set']);
+        $this->assertSame('MMWP', $chapterRow['mmwp_set']['short_label']);
+        $this->assertSame(2, $chapterRow['mmwp_set']['question_count']);
+        $this->assertTrue($chapterRow['mmwp_set']['is_mmwp']);
+
+        $worksheet = \App\Models\Worksheet::query()
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('notes', 'mmwp')
+            ->first();
+        $this->assertNotNull($worksheet);
+        $this->assertTrue($worksheet->isChapterTest());
+        $this->assertSame(2, $worksheet->questions()->count());
+        $this->assertTrue($worksheet->questions()->get()->every(fn ($question) => $question->isFillInBlank()));
     }
 
     public function test_dashboard_lists_done_and_pending_chapters_for_board_and_class(): void

@@ -7,19 +7,32 @@ use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\MmwpCase;
 use App\Models\MmwpPart;
+use App\Models\Question;
+use App\Models\SetAssignment;
 use App\Models\StudentEnrollment;
 use App\Models\StudentMmwpProgress;
 use App\Models\Subject;
 use App\Models\SyllabusChapter;
+use App\Models\SyllabusTopic;
 use App\Models\SyllabusVersion;
 use App\Models\User;
+use App\Models\Worksheet;
 use App\Support\AnswerValidationService;
+use App\Support\PracticeSetScope;
+use App\Support\PracticeSetTier;
+use App\Support\QuestionBankPurpose;
+use App\Support\QuestionMethodHint;
+use App\Support\WorksheetDeliveryMode;
+use App\Support\WorksheetPurpose;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class MmwpService
 {
+    public const WORKSHEET_NOTES = 'mmwp';
+
     public function __construct(private AnswerValidationService $answers) {}
 
     /**
@@ -239,6 +252,8 @@ PROMPT;
                 $saved[] = $row->load('parts');
             }
 
+            $this->syncChapterTest($chapter, $userId);
+
             return $saved;
         });
     }
@@ -257,6 +272,8 @@ PROMPT;
             'chapter_label' => $this->chapterLabel($chapter),
         ]);
 
+        $this->syncChapterTest($chapter, $case->created_by);
+
         return $case->refresh();
     }
 
@@ -267,7 +284,7 @@ PROMPT;
             throw new InvalidArgumentException('Choose the class chapter before saving these MMWP cases.');
         }
 
-        return MmwpCase::query()
+        $saved = MmwpCase::query()
             ->whereNull('syllabus_chapter_id')
             ->update([
                 'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
@@ -276,6 +293,241 @@ PROMPT;
                 'chapter_label' => $this->chapterLabel($chapter),
                 'updated_at' => now(),
             ]);
+
+        $this->syncChapterTest($chapter);
+
+        return $saved;
+    }
+
+    /**
+     * @param  list<int>  $chapterIds
+     */
+    public function ensureChapterTests(array $chapterIds): void
+    {
+        $chapterIds = array_values(array_unique(array_filter(array_map('intval', $chapterIds))));
+        if ($chapterIds === []) {
+            return;
+        }
+
+        $chapters = SyllabusChapter::query()
+            ->with(['syllabusVersion.gradeLevel', 'topics'])
+            ->whereIn('id', $chapterIds)
+            ->get();
+
+        foreach ($chapters as $chapter) {
+            $this->syncChapterTest($chapter);
+        }
+    }
+
+    public function syncChapterTest(SyllabusChapter $chapter, ?int $userId = null): ?Worksheet
+    {
+        $chapter->loadMissing(['syllabusVersion.gradeLevel', 'topics']);
+
+        $cases = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->with('parts')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        $worksheet = Worksheet::query()
+            ->where('scope', PracticeSetScope::CHAPTER)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('notes', self::WORKSHEET_NOTES)
+            ->first();
+
+        if ($cases->isEmpty()) {
+            if ($worksheet && $worksheet->status === Worksheet::STATUS_PUBLISHED) {
+                $worksheet->update(['status' => Worksheet::STATUS_DRAFT]);
+            }
+
+            return null;
+        }
+
+        if (! $chapter->syllabusVersion?->grade_level_id) {
+            return $worksheet;
+        }
+
+        $partCount = $cases->sum(fn (MmwpCase $case) => $case->parts->count());
+        if ($partCount === 0) {
+            return $worksheet;
+        }
+
+        $latestCaseTouch = $cases->max(fn (MmwpCase $case) => optional($case->updated_at)?->timestamp ?? 0);
+        $latestPartTouch = $cases->flatMap->parts->max(fn (MmwpPart $part) => optional($part->updated_at)?->timestamp ?? 0);
+        if (
+            $worksheet
+            && $worksheet->status === Worksheet::STATUS_PUBLISHED
+            && (int) $worksheet->questions()->count() === $partCount
+            && (optional($worksheet->updated_at)?->timestamp ?? 0) >= max($latestCaseTouch, $latestPartTouch)
+        ) {
+            $this->assignChapterTest($worksheet);
+
+            return $worksheet;
+        }
+
+        $topic = $this->topicForChapter($chapter);
+        $userId = $userId ?: $cases->first()?->created_by;
+
+        $worksheet = DB::transaction(function () use ($chapter, $cases, $worksheet, $topic, $userId, $partCount) {
+            if (! $worksheet) {
+                $setNumber = app(PracticeSetService::class)->nextChapterSetNumber((int) $chapter->id);
+                $setCode = app(PracticeSetCodeService::class)->generateChapterTest($chapter);
+                $worksheet = Worksheet::query()->create([
+                    'title' => 'MMWP word problems ('.$partCount.' blanks)',
+                    'set_number' => $setNumber,
+                    'set_code' => $setCode,
+                    'tier' => PracticeSetTier::CHAPTER_TEST,
+                    'scope' => PracticeSetScope::CHAPTER,
+                    'syllabus_chapter_id' => $chapter->id,
+                    'syllabus_topic_id' => null,
+                    'purpose' => WorksheetPurpose::STANDARD,
+                    'delivery_mode' => WorksheetDeliveryMode::ONLINE,
+                    'notes' => self::WORKSHEET_NOTES,
+                    'status' => Worksheet::STATUS_PUBLISHED,
+                    'created_by' => $userId,
+                ]);
+            } else {
+                $worksheet->update([
+                    'title' => 'MMWP word problems ('.$partCount.' blanks)',
+                    'status' => Worksheet::STATUS_PUBLISHED,
+                ]);
+            }
+
+            $hasAttempts = SetAssignment::query()
+                ->where('worksheet_id', $worksheet->id)
+                ->whereHas('attempts')
+                ->exists();
+
+            $keptQuestionIds = [];
+            $sort = 0;
+
+            foreach ($cases as $case) {
+                $caseTopic = $this->topicForCase($chapter, $case, $topic);
+                foreach ($case->parts as $part) {
+                    $sort++;
+                    $question = Question::query()->where('mmwp_part_id', $part->id)->first();
+                    $payload = [
+                        'syllabus_topic_id' => $caseTopic->id,
+                        'mmwp_part_id' => $part->id,
+                        'type' => Question::TYPE_FILL_IN_BLANK,
+                        'question_text' => $this->questionTextForPart($case, $part),
+                        'explanation' => QuestionMethodHint::sanitizeExplanation($part->explanation),
+                        'method_hint' => filled($part->method_hint) ? trim((string) $part->method_hint) : null,
+                        'difficulty' => $case->difficulty,
+                        'source' => Question::SOURCE_AI,
+                        'bank_purpose' => QuestionBankPurpose::CHAPTER_TEST,
+                        'created_by' => $userId,
+                    ];
+
+                    if ($question) {
+                        $question->update($payload);
+                    } else {
+                        $question = Question::query()->create($payload);
+                    }
+
+                    $question->blankAnswer()->updateOrCreate(
+                        ['question_id' => $question->id],
+                        [
+                            'answer_format' => $part->answer_format,
+                            'correct_answer' => $part->correct_answer,
+                            'decimal_places' => $part->decimal_places,
+                        ],
+                    );
+
+                    $keptQuestionIds[] = $question->id;
+                    $worksheet->questions()->syncWithoutDetaching([
+                        $question->id => ['sort_order' => $sort],
+                    ]);
+                    $worksheet->questions()->updateExistingPivot($question->id, ['sort_order' => $sort]);
+                }
+            }
+
+            $staleIds = $worksheet->questions()
+                ->whereNotIn('questions.id', $keptQuestionIds ?: [0])
+                ->pluck('questions.id')
+                ->all();
+
+            if ($staleIds !== []) {
+                $worksheet->questions()->detach($staleIds);
+                if (! $hasAttempts) {
+                    Question::query()->whereIn('id', $staleIds)->whereNotNull('mmwp_part_id')->delete();
+                }
+            }
+
+            return $worksheet->fresh();
+        });
+
+        $this->assignChapterTest($worksheet);
+
+        return $worksheet;
+    }
+
+    private function assignChapterTest(?Worksheet $worksheet): void
+    {
+        if (! $worksheet || $worksheet->status !== Worksheet::STATUS_PUBLISHED) {
+            return;
+        }
+
+        app(ClassCoverageService::class)->assignNewWorksheetDueToday($worksheet);
+
+        $assignments = SetAssignment::query()
+            ->with('enrollment')
+            ->where('worksheet_id', $worksheet->id)
+            ->whereNot('status', SetAssignment::STATUS_CANCELLED)
+            ->get();
+
+        foreach ($assignments as $assignment) {
+            if (! $assignment->enrollment || ! $worksheet->syllabus_chapter_id) {
+                continue;
+            }
+            app(StudyPlanMetricsCacheService::class)->refreshChapterMetrics(
+                $assignment->enrollment,
+                (int) $worksheet->syllabus_chapter_id,
+            );
+        }
+    }
+
+    private function topicForChapter(SyllabusChapter $chapter): SyllabusTopic
+    {
+        $topic = $chapter->topics->sortBy('sort_order')->first()
+            ?? $chapter->topics()->orderBy('sort_order')->orderBy('id')->first();
+
+        if ($topic) {
+            return $topic;
+        }
+
+        $topic = SyllabusTopic::query()->create([
+            'syllabus_chapter_id' => $chapter->id,
+            'name' => $chapter->name ?: 'Word problems',
+            'sort_order' => 1,
+        ]);
+        $chapter->setRelation('topics', collect([$topic]));
+
+        return $topic;
+    }
+
+    private function topicForCase(SyllabusChapter $chapter, MmwpCase $case, SyllabusTopic $fallback): SyllabusTopic
+    {
+        $name = trim((string) $case->topic);
+        if ($name === '') {
+            return $fallback;
+        }
+
+        $match = $chapter->topics->first(
+            fn (SyllabusTopic $topic) => strcasecmp((string) $topic->name, $name) === 0
+        );
+
+        return $match ?: $fallback;
+    }
+
+    private function questionTextForPart(MmwpCase $case, MmwpPart $part): string
+    {
+        $label = trim((string) $part->part_label);
+        $question = trim((string) $part->question_text);
+
+        return trim($case->title."\n".$case->stem."\n\nBased on the above information:\n".($label !== '' ? $label.' ' : '').$question);
     }
 
     public function chapterLabel(SyllabusChapter $chapter): string

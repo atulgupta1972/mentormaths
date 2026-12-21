@@ -93,6 +93,11 @@ class Worksheet extends Model
         return ($this->purpose ?? WorksheetPurpose::STANDARD) === WorksheetPurpose::CATCH_UP;
     }
 
+    public function isMmwp(): bool
+    {
+        return (string) $this->notes === 'mmwp';
+    }
+
     public function isFormula(): bool
     {
         return ($this->purpose ?? WorksheetPurpose::STANDARD) === WorksheetPurpose::FORMULA;

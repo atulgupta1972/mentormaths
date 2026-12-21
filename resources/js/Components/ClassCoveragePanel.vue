@@ -1555,49 +1555,13 @@ const startRevision = (item) => {
                                 </div>
 
                                 <div
-                                    v-if="chapter.mmwp_cases && chapter.mmwp_cases.length"
-                                    class="mb-4 rounded-xl border border-teal-200 bg-white p-3 shadow-sm"
-                                >
-                                    <div class="flex flex-wrap items-center justify-between gap-2">
-                                        <p class="text-[11px] font-extrabold uppercase tracking-wide text-teal-900">
-                                            Word problems · {{ chapter.mmwp_cases.length }}
-                                        </p>
-                                        <Link
-                                            v-if="chapter.mmwp_catalog_url"
-                                            :href="chapter.mmwp_catalog_url"
-                                            class="text-xs font-semibold text-teal-800 hover:underline"
-                                        >
-                                            Open chapter word problems
-                                        </Link>
-                                    </div>
-                                    <ul class="mt-2 divide-y divide-slate-100">
-                                        <li
-                                            v-for="item in chapter.mmwp_cases"
-                                            :key="`mmwp-${item.id}`"
-                                            class="flex items-center justify-between gap-3 py-1.5"
-                                        >
-                                            <div>
-                                                <p class="text-sm font-semibold text-slate-900">{{ item.title }}</p>
-                                                <p class="text-[11px] text-slate-500">{{ item.difficulty }} · {{ item.parts_count }} blanks</p>
-                                            </div>
-                                            <Link
-                                                :href="item.open_url"
-                                                class="text-xs font-bold text-teal-800 hover:underline"
-                                            >
-                                                Open
-                                            </Link>
-                                        </li>
-                                    </ul>
-                                </div>
-
-                                <div
-                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter)) && !(chapter.mmwp_cases && chapter.mmwp_cases.length)"
+                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter)) && !chapter.mmwp_set"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
                                 </div>
                                 <div
-                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length) && !(chapter.mmwp_cases && chapter.mmwp_cases.length)"
+                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length) && !chapter.mmwp_set"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
@@ -1778,6 +1742,35 @@ const startRevision = (item) => {
                                                 @cancel-staff-assign="pendingAssignKey = null"
                                             />
                                         </div>
+                                    </div>
+                                </div>
+
+                                <div
+                                    v-if="chapter.mmwp_set"
+                                    class="mt-4 rounded-xl border-2 border-teal-600 bg-white p-3 shadow-md ring-1 ring-teal-200"
+                                >
+                                    <p class="text-[11px] font-extrabold uppercase tracking-wide text-teal-950">
+                                        Word problems · test
+                                    </p>
+                                    <p class="mt-0.5 text-[11px] text-slate-600">
+                                        One set of {{ chapter.mmwp_set.question_count }} blanks. Finish it as a chapter test.
+                                    </p>
+                                    <div class="mt-2">
+                                        <CoverageSetItemCard
+                                            :item="shownItem(chapter.mmwp_set)"
+                                            group-key="mmwp"
+                                            :is-student-view="isStudentView"
+                                            :can-staff-assign="canStaffAssign"
+                                            :assigning-worksheet-id="assigningWorksheetId"
+                                            :pending-assign-key="pendingAssignKey"
+                                            :staff-assign-form="staffAssignForm"
+                                            @self-assign="selfAssign"
+                                            @start-correction="startCorrection"
+                                            @start-revision="startRevision"
+                                            @open-staff-assign="openStaffAssign"
+                                            @confirm-staff-assign="confirmStaffAssign"
+                                            @cancel-staff-assign="pendingAssignKey = null"
+                                        />
                                     </div>
                                 </div>
                             </td>

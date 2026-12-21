@@ -65,6 +65,9 @@ class ClassCoverageService
             ->get()
             ->keyBy('syllabus_chapter_id');
 
+        $syllabusChapterIds = $chapterOptions->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $this->mmwp->ensureChapterTests($syllabusChapterIds);
+
         // Worksheet list is live. Chapter % stay on StudentChapterMetric and change only when a sheet is finished.
         $summary = $withLiveSummary
             ? $this->chapterSummaryService->forEnrollment($enrollment)
@@ -76,7 +79,6 @@ class ClassCoverageService
 
         $enrollment->loadMissing(['student.user']);
         $learner = $enrollment->student?->user;
-        $syllabusChapterIds = $chapterOptions->pluck('id')->map(fn ($id) => (int) $id)->all();
         $conceptLearnByChapter = $this->conceptPathLearn->learnCtasForSyllabusChapters(
             $learner,
             $enrollment,
@@ -120,6 +122,8 @@ class ClassCoverageService
             }
 
             $rawItems = $summaryChapter['items'] ?? [];
+            $formattedItems = $this->formatDetailItems($rawItems);
+            $mmwpSet = $this->pullMmwpSet($formattedItems);
 
             return [
                 'id' => $chapter['id'],
@@ -134,11 +138,12 @@ class ClassCoverageService
                     ? (int) $term
                     : null,
                 'availability' => $availability,
-                'items' => $this->formatDetailItems($rawItems),
+                'items' => $formattedItems,
                 'performance' => $chapterMetrics->get($chapter['id'])?->performance,
                 'concept_learn' => $conceptLearnByChapter[(int) $chapter['id']] ?? null,
                 'mmm_cards' => $mmmByChapter[(int) $chapter['id']] ?? [],
                 'mmwp_cases' => $mmwpByChapter[(int) $chapter['id']] ?? [],
+                'mmwp_set' => $mmwpSet,
                 'mmwp_catalog_url' => ($mmwpByChapter[(int) $chapter['id']] ?? []) !== []
                     ? (($learner?->isStudent() === true)
                         ? route('student.mmwp.catalog', ['chapter' => (int) $chapter['id']])
@@ -508,11 +513,15 @@ class ClassCoverageService
                 }
             }
 
+            if (is_array($chapter['mmwp_set'] ?? null)) {
+                $collected[] = $chapter['mmwp_set'];
+            }
+
             return $collected;
         }
 
         if (! is_array($itemsPayload)) {
-            return [];
+            return is_array($chapter['mmwp_set'] ?? null) ? [$chapter['mmwp_set']] : [];
         }
 
         // Legacy flat groups: [{ items: [...] }, ...]
@@ -528,7 +537,71 @@ class ClassCoverageService
             }
         }
 
+        if (is_array($chapter['mmwp_set'] ?? null)) {
+            $collected[] = $chapter['mmwp_set'];
+        }
+
         return $collected;
+    }
+
+    /**
+     * @param  array<string, mixed>  $items
+     * @return array<string, mixed>|null
+     */
+    private function pullMmwpSet(array &$items): ?array
+    {
+        $found = null;
+
+        if (($items['layout'] ?? null) === 'tier_blocks') {
+            foreach ($items['blocks'] ?? [] as $blockIndex => $block) {
+                foreach ($block['rows'] ?? [] as $rowIndex => $row) {
+                    $kept = [];
+                    foreach ($row['items'] ?? [] as $item) {
+                        if (($item['is_mmwp'] ?? false) && $found === null) {
+                            $found = $item;
+                            continue;
+                        }
+                        if ($item['is_mmwp'] ?? false) {
+                            continue;
+                        }
+                        $kept[] = $item;
+                    }
+                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['items'] = $kept;
+
+                    $keptRevisions = [];
+                    foreach ($row['revision_items'] ?? [] as $item) {
+                        if (! ($item['is_mmwp'] ?? false)) {
+                            $keptRevisions[] = $item;
+                        }
+                    }
+                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['revision_items'] = $keptRevisions;
+                }
+                $items['blocks'][$blockIndex]['item_count'] = collect($items['blocks'][$blockIndex]['rows'] ?? [])
+                    ->sum(fn (array $row) => count($row['items'] ?? []) + count($row['revision_items'] ?? []));
+            }
+
+            return $found;
+        }
+
+        foreach ($items as $index => $group) {
+            if (! is_array($group)) {
+                continue;
+            }
+            $kept = [];
+            foreach ($group['items'] ?? [] as $item) {
+                if (($item['is_mmwp'] ?? false) && $found === null) {
+                    $found = $item;
+                    continue;
+                }
+                if ($item['is_mmwp'] ?? false) {
+                    continue;
+                }
+                $kept[] = $item;
+            }
+            $items[$index]['items'] = $kept;
+        }
+
+        return $found;
     }
 
     /**
@@ -591,6 +664,8 @@ class ClassCoverageService
             'source_label' => $item['source_label'] ?? null,
             'textbook_id' => $item['textbook_id'] ?? null,
             'textbook_name' => $item['textbook_name'] ?? null,
+            'is_mmwp' => (bool) ($item['is_mmwp'] ?? false),
+            'kind_label' => $item['kind_label'] ?? null,
         ];
     }
 
