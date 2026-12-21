@@ -543,7 +543,7 @@ PROMPT;
     /**
      * @return Collection<int, MmwpCase>
      */
-    public function catalogFor(?User $user, ?int $chapterId = null): Collection
+    public function catalogFor(?User $user, ?int $chapterId = null, ?int $gradeLevelId = null): Collection
     {
         $query = MmwpCase::query()
             ->where('status', MmwpCase::STATUS_PUBLISHED)
@@ -552,8 +552,8 @@ PROMPT;
             ->orderBy('sort_order')
             ->orderBy('id');
 
-        if ($user?->isStudent()) {
-            $gradeId = $this->studentGradeId($user);
+        $gradeId = $user?->isStudent() ? $this->studentGradeId($user) : $gradeLevelId;
+        if ($user?->isStudent() || $gradeId) {
             $gradeName = $gradeId
                 ? (string) GradeLevel::query()->whereKey($gradeId)->value('name')
                 : '';
@@ -574,6 +574,98 @@ PROMPT;
         }
 
         return $query->get();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function catalogSetsFor(?User $user, ?int $chapterId = null, ?int $gradeLevelId = null): array
+    {
+        $cases = $this->catalogFor($user, $chapterId, $gradeLevelId)
+            ->filter(fn (MmwpCase $case) => $case->syllabus_chapter_id !== null)
+            ->groupBy(fn (MmwpCase $case) => (int) $case->syllabus_chapter_id);
+
+        $chapterIds = $cases->keys()->map(fn ($id) => (int) $id)->all();
+        $this->ensureChapterTests($chapterIds);
+
+        $chapters = SyllabusChapter::query()
+            ->with(['syllabusVersion.gradeLevel', 'syllabusVersion.board'])
+            ->whereIn('id', $chapterIds ?: [0])
+            ->get()
+            ->keyBy('id');
+
+        $sets = [];
+        foreach ($cases as $syllabusChapterId => $chapterCases) {
+            $chapter = $chapters->get((int) $syllabusChapterId);
+            if (! $chapter) {
+                continue;
+            }
+
+            $worksheet = Worksheet::query()
+                ->where('scope', PracticeSetScope::CHAPTER)
+                ->where('syllabus_chapter_id', $chapter->id)
+                ->where('notes', self::WORKSHEET_NOTES)
+                ->where('status', Worksheet::STATUS_PUBLISHED)
+                ->first();
+
+            $first = $chapterCases->first();
+            $sets[] = [
+                'chapter_id' => (int) $chapter->id,
+                'class_label' => $chapter->syllabusVersion?->gradeLevel?->name ?: $first?->class_label,
+                'board_label' => $chapter->syllabusVersion?->board?->code,
+                'chapter_label' => $this->chapterLabel($chapter),
+                'case_count' => $chapterCases->count(),
+                'blank_count' => (int) $chapterCases->sum('parts_count'),
+                'set_code' => $worksheet?->set_code,
+                'open_url' => route('student.mmwp.chapter', $chapter),
+            ];
+        }
+
+        usort($sets, function (array $left, array $right) {
+            return [$left['class_label'], $left['chapter_label']] <=> [$right['class_label'], $right['chapter_label']];
+        });
+
+        return $sets;
+    }
+
+    public function openChapterSet(User $user, SyllabusChapter $chapter): string
+    {
+        $chapter->loadMissing('syllabusVersion');
+        $worksheet = $this->syncChapterTest($chapter, $user->id);
+        abort_unless($worksheet && $worksheet->status === Worksheet::STATUS_PUBLISHED, 404);
+
+        if ($user->isAdmin()) {
+            return route('admin.practice-sets.show', $worksheet);
+        }
+
+        if (! $user->isStudent()) {
+            return route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]);
+        }
+
+        abort_unless($this->studentGradeId($user) === (int) $chapter->syllabusVersion?->grade_level_id, 404);
+
+        $enrollment = $user->student?->currentEnrollment();
+        abort_unless($enrollment, 404);
+
+        $assignment = SetAssignment::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->where('worksheet_id', $worksheet->id)
+            ->where('revision_number', 0)
+            ->whereNot('status', SetAssignment::STATUS_CANCELLED)
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $assignment) {
+            $assignment = app(SetAssignmentService::class)->assign(
+                $worksheet,
+                $enrollment,
+                $user,
+                null,
+                'Opened from chapter word problems',
+            );
+        }
+
+        return route('student.assignments.show', $assignment);
     }
 
     /**

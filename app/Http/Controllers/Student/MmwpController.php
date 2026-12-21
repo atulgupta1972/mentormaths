@@ -4,15 +4,21 @@ namespace App\Http\Controllers\Student;
 
 use App\Http\Controllers\Controller;
 use App\Models\MmwpCase;
+use App\Models\SyllabusChapter;
 use App\Models\User;
+use App\Services\AdminGradeContext;
 use App\Services\MmwpService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class MmwpController extends Controller
 {
-    public function __construct(private MmwpService $mmwp) {}
+    public function __construct(
+        private MmwpService $mmwp,
+        private AdminGradeContext $gradeContext,
+    ) {}
 
     public function catalog(Request $request): Response
     {
@@ -20,23 +26,20 @@ class MmwpController extends Controller
         abort_unless($user, 403);
 
         $chapterId = $request->integer('chapter') ?: null;
-        $cases = $this->mmwp->catalogFor($user, $chapterId)->map(fn (MmwpCase $case) => [
-            'id' => $case->id,
-            'title' => $case->title,
-            'topic' => $case->topic,
-            'stem' => $case->stem,
-            'class_label' => $case->class_label,
-            'chapter_label' => $case->chapter_label,
-            'syllabus_chapter_id' => $case->syllabus_chapter_id,
-            'difficulty' => $case->difficulty,
-            'parts_count' => $case->parts_count,
-            'open_url' => route('student.mmwp.show', $case),
-        ]);
+        $gradeId = $user->isStudent() ? null : $this->gradeContext->resolve($request)?->id;
 
         return Inertia::render('Student/Mmwp/Catalog', [
-            'cases' => $cases,
+            'sets' => $this->mmwp->catalogSetsFor($user, $chapterId, $gradeId ? (int) $gradeId : null),
             'chapter_id' => $chapterId,
         ]);
+    }
+
+    public function chapter(SyllabusChapter $syllabusChapter): RedirectResponse
+    {
+        $user = auth()->user();
+        abort_unless($user, 403);
+
+        return redirect()->to($this->mmwp->openChapterSet($user, $syllabusChapter));
     }
 
     public function show(MmwpCase $mmwp): Response

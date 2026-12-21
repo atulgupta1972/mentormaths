@@ -118,6 +118,7 @@ Route::middleware(['auth', 'verified', 'parent.contact'])->group(function () {
     Route::get('/learn-methods', [\App\Http\Controllers\Student\MmmCardController::class, 'catalog'])
         ->name('learn-methods.index');
     Route::get('/mmwp', [StudentMmwpController::class, 'catalog'])->name('student.mmwp.catalog');
+    Route::get('/mmwp/chapter/{syllabusChapter}', [StudentMmwpController::class, 'chapter'])->name('student.mmwp.chapter');
     Route::get('/mmwp/{mmwp}', [StudentMmwpController::class, 'show'])->name('student.mmwp.show');
     Route::post('/mmwp/{mmwp}/check', [StudentMmwpController::class, 'check'])->name('student.mmwp.check');
     Route::get('/student/mmm-cards/{mmmCard}', [\App\Http\Controllers\Student\MmmCardController::class, 'show'])

@@ -187,9 +187,39 @@ class MmwpBankTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Student/Mmwp/Catalog')
-                ->has('cases', 1)
-                ->where('cases.0.title', 'School garden fence')
-                ->where('cases.0.class_label', 'Class 7'));
+                ->has('sets', 1)
+                ->where('sets.0.chapter_id', $chapter->id)
+                ->where('sets.0.class_label', 'Class 7')
+                ->where('sets.0.case_count', 1)
+                ->where('sets.0.blank_count', 2)
+                ->missing('cases'));
+
+        $open = $this->actingAs($user)
+            ->get(route('student.mmwp.chapter', $chapter));
+        $assignment = \App\Models\SetAssignment::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->first();
+        $this->assertNotNull($assignment);
+        $open->assertRedirect(route('student.assignments.show', $assignment));
+
+        $this->actingAs($admin)
+            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->get(route('student.mmwp.catalog'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/Mmwp/Catalog')
+                ->has('sets', 1)
+                ->where('sets.0.chapter_id', $chapter->id)
+                ->missing('cases'));
+
+        $class9 = GradeLevel::query()->create(['name' => 'Class 9', 'sort_order' => 9, 'is_active' => true]);
+        $this->actingAs($admin)
+            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $class9->id])
+            ->get(route('student.mmwp.catalog'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/Mmwp/Catalog')
+                ->has('sets', 0));
 
         $coverage = app(ClassCoverageService::class)->forEnrollment($enrollment);
         $chapterRow = collect($coverage['chapters'])->firstWhere('id', $chapter->id);
