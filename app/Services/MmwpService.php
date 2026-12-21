@@ -26,8 +26,11 @@ use App\Support\WorksheetDeliveryMode;
 use App\Support\WorksheetPurpose;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Throwable;
 
 class MmwpService
 {
@@ -305,7 +308,7 @@ PROMPT;
     public function ensureChapterTests(array $chapterIds): void
     {
         $chapterIds = array_values(array_unique(array_filter(array_map('intval', $chapterIds))));
-        if ($chapterIds === []) {
+        if ($chapterIds === [] || ! $this->chapterTestSchemaReady()) {
             return;
         }
 
@@ -315,13 +318,34 @@ PROMPT;
             ->get();
 
         foreach ($chapters as $chapter) {
-            $this->syncChapterTest($chapter);
+            try {
+                $this->syncChapterTest($chapter);
+            } catch (Throwable $e) {
+                Log::warning('MMWP chapter test sync failed.', [
+                    'syllabus_chapter_id' => $chapter->id,
+                    'message' => $e->getMessage(),
+                ]);
+            }
         }
+    }
+
+    private function chapterTestSchemaReady(): bool
+    {
+        return Schema::hasTable('mmwp_parts')
+            && Schema::hasColumn('questions', 'mmwp_part_id');
     }
 
     public function syncChapterTest(SyllabusChapter $chapter, ?int $userId = null): ?Worksheet
     {
         $chapter->loadMissing(['syllabusVersion.gradeLevel', 'topics']);
+
+        if (! $this->chapterTestSchemaReady()) {
+            return Worksheet::query()
+                ->where('scope', PracticeSetScope::CHAPTER)
+                ->where('syllabus_chapter_id', $chapter->id)
+                ->where('notes', self::WORKSHEET_NOTES)
+                ->first();
+        }
 
         $cases = MmwpCase::query()
             ->where('status', MmwpCase::STATUS_PUBLISHED)

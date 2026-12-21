@@ -14,7 +14,9 @@ use App\Models\SyllabusVersion;
 use App\Models\User;
 use App\Services\ClassCoverageService;
 use App\Services\MmwpService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class MmwpBankTest extends TestCase
@@ -239,6 +241,91 @@ class MmwpBankTest extends TestCase
         $this->assertTrue($worksheet->isChapterTest());
         $this->assertSame(2, $worksheet->questions()->count());
         $this->assertTrue($worksheet->questions()->get()->every(fn ($question) => $question->isFillInBlank()));
+    }
+
+    public function test_study_plan_still_opens_when_mmwp_part_column_is_missing(): void
+    {
+        $this->withoutVite();
+        $this->withoutMiddleware([
+            \App\Http\Middleware\EnsureParentContactMapped::class,
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'School garden fence',
+                        'topic' => 'Simple equations',
+                        'difficulty' => 'Easy',
+                        'stem' => 'A school garden fence uses x posts and 4 extra posts, 19 posts in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation in x.',
+                                'explanation' => 'x extra 4 posts make 19, so x+4=19.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4 from both sides.',
+                                'explanation' => 'x = 19 - 4 = 15.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        Schema::table('questions', function (Blueprint $table) {
+            $table->dropForeign(['mmwp_part_id']);
+            $table->dropUnique(['mmwp_part_id']);
+            $table->dropColumn('mmwp_part_id');
+        });
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+        $student = Student::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Class 7 Student',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+        StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($admin)
+            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->get(route('admin.school-study-plan.index', ['student_id' => $student->id]))
+            ->assertOk();
+
+        $this->actingAs($user)
+            ->get(route('student.mmwp.catalog'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/Mmwp/Catalog')
+                ->has('sets', 1)
+                ->where('sets.0.chapter_id', $chapter->id));
     }
 
     public function test_dashboard_lists_done_and_pending_chapters_for_board_and_class(): void
