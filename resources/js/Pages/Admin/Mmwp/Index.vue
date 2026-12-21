@@ -7,8 +7,12 @@ import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
     cases: { type: Array, default: () => [] },
-    coverage: { type: Array, default: () => [] },
+    dashboard: { type: Object, default: () => ({ chapters: [], class_rows: [], done_count: 0, pending_count: 0, unlinked_count: 0 }) },
+    boards: { type: Array, default: () => [] },
+    grades: { type: Array, default: () => [] },
     chapters: { type: Array, default: () => [] },
+    selectedBoardId: { type: [Number, String, null], default: null },
+    selectedGradeId: { type: [Number, String, null], default: null },
     selectedChapterId: { type: [Number, String, null], default: null },
     chapter: { type: Object, default: null },
     cursorPrompt: { type: String, default: null },
@@ -18,7 +22,10 @@ const props = defineProps({
 });
 
 const page = usePage();
+const boardId = ref(props.selectedBoardId ? String(props.selectedBoardId) : '');
+const gradeId = ref(props.selectedGradeId ? String(props.selectedGradeId) : '');
 const chapterId = ref(props.selectedChapterId ? String(props.selectedChapterId) : '');
+const statusFilter = ref('all');
 const total = ref(Number(props.targetCount) || 5);
 const focus = ref(props.focus || '');
 const jsonInput = ref('');
@@ -34,6 +41,37 @@ const saveForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
     json: '',
 });
+
+watch(() => [props.selectedBoardId, props.selectedGradeId, props.selectedChapterId], () => {
+    boardId.value = props.selectedBoardId ? String(props.selectedBoardId) : '';
+    gradeId.value = props.selectedGradeId ? String(props.selectedGradeId) : '';
+    chapterId.value = props.selectedChapterId ? String(props.selectedChapterId) : '';
+});
+
+const applyFilters = (next = {}) => {
+    const query = {
+        board_id: next.board_id !== undefined ? next.board_id : boardId.value,
+        grade_level_id: next.grade_level_id !== undefined ? next.grade_level_id : gradeId.value,
+        syllabus_chapter_id: next.syllabus_chapter_id !== undefined ? next.syllabus_chapter_id : chapterId.value,
+    };
+
+    router.get(route('admin.mmwp.index'), query, { preserveScroll: true });
+};
+
+const onBoardChange = () => {
+    gradeId.value = '';
+    chapterId.value = '';
+    applyFilters({ board_id: boardId.value, grade_level_id: '', syllabus_chapter_id: '' });
+};
+
+const onGradeChange = () => {
+    chapterId.value = '';
+    applyFilters({ grade_level_id: gradeId.value, syllabus_chapter_id: '' });
+};
+
+const onChapterChange = () => {
+    applyFilters({ syllabus_chapter_id: chapterId.value });
+};
 
 const generatePrompt = () => {
     if (!chapterId.value) {
@@ -65,22 +103,29 @@ const saveCases = () => {
     saveForm.post(route('admin.mmwp.store'));
 };
 
-const openChapterBank = (row) => {
-    if (!row?.syllabus_chapter_id) {
+const openChapter = (id) => {
+    if (!id) {
         return;
     }
-    router.get(route('admin.mmwp.index', { syllabus_chapter_id: row.syllabus_chapter_id }));
+    applyFilters({ syllabus_chapter_id: id });
 };
 
-watch(() => props.selectedChapterId, (id) => {
-    chapterId.value = id ? String(id) : '';
-});
-
-const onChapterChange = () => {
-    router.get(route('admin.mmwp.index'), chapterId.value ? { syllabus_chapter_id: chapterId.value } : {}, {
-        preserveScroll: true,
+const openClass = (row) => {
+    applyFilters({
+        board_id: row.board_id,
+        grade_level_id: row.grade_level_id,
+        syllabus_chapter_id: '',
     });
 };
+
+const visibleChapters = computed(() => {
+    const rows = props.dashboard?.chapters || [];
+    if (statusFilter.value === 'all') {
+        return rows;
+    }
+
+    return rows.filter((row) => row.status === statusFilter.value);
+});
 
 const grouped = computed(() => props.cases);
 </script>
@@ -93,7 +138,7 @@ const grouped = computed(() => props.cases);
             <div>
                 <h2 class="text-xl font-semibold text-gray-800">MMWP — MentorMaths Word Problems</h2>
                 <p class="mt-1 text-sm text-gray-600">
-                    School-style case studies. Generate a prompt, paste the JSON, then students fill every blank on one screen.
+                    Choose board, class, then chapter. The dashboard shows which chapters already have word problems and which are still pending.
                 </p>
             </div>
         </template>
@@ -112,40 +157,119 @@ const grouped = computed(() => props.cases);
                 {{ page.props.flash?.error || pageError }}
             </p>
 
-            <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-                <div class="border-b border-slate-100 bg-slate-50 px-4 py-2">
-                    <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
-                        Coverage · classes and chapters generated
-                    </h3>
+            <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">Filter</h3>
+                <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div>
+                        <InputLabel value="Board" />
+                        <select v-model="boardId" class="mt-1 w-full rounded-md border-slate-300 text-sm" @change="onBoardChange">
+                            <option value="">Choose board</option>
+                            <option v-for="board in boards" :key="board.id" :value="String(board.id)">{{ board.code }} · {{ board.name }}</option>
+                        </select>
+                    </div>
+                    <div>
+                        <InputLabel value="Class" />
+                        <select v-model="gradeId" class="mt-1 w-full rounded-md border-slate-300 text-sm" :disabled="!boardId" @change="onGradeChange">
+                            <option value="">Choose class</option>
+                            <option v-for="grade in grades" :key="grade.id" :value="String(grade.id)">{{ grade.name }}</option>
+                        </select>
+                    </div>
+                    <div>
+                        <InputLabel value="Chapter" />
+                        <select v-model="chapterId" class="mt-1 w-full rounded-md border-slate-300 text-sm" :disabled="!gradeId" @change="onChapterChange">
+                            <option value="">All chapters</option>
+                            <option v-for="item in chapters" :key="item.id" :value="String(item.id)">{{ item.label }}</option>
+                        </select>
+                    </div>
                 </div>
-                <p v-if="!coverage.length" class="px-4 py-4 text-sm text-slate-500">
-                    No MMWP cases yet.
+            </section>
+
+            <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2">
+                    <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
+                        Dashboard · chapter coverage
+                    </h3>
+                    <p class="text-xs font-semibold text-slate-600">
+                        {{ dashboard.done_count || 0 }} done · {{ dashboard.pending_count || 0 }} pending
+                    </p>
+                </div>
+                <p v-if="dashboard.unlinked_count" class="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+                    {{ dashboard.unlinked_count }} starter case{{ dashboard.unlinked_count === 1 ? '' : 's' }} still unlinked to a syllabus chapter.
                 </p>
-                <ul v-else class="divide-y divide-slate-100">
-                    <li
-                        v-for="row in coverage"
-                        :key="`${row.class_label}-${row.chapter_label}-${row.syllabus_chapter_id || 'none'}`"
-                        class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
-                    >
-                        <div>
-                            <p class="text-sm font-semibold text-slate-900">
-                                {{ row.class_label }} · {{ row.chapter_label }}
-                            </p>
-                            <p class="text-xs text-slate-500">
-                                {{ row.cases_count }} case{{ row.cases_count === 1 ? '' : 's' }}
-                                · {{ row.linked ? 'Linked to chapter' : 'Not linked to a syllabus chapter yet' }}
-                            </p>
-                        </div>
+
+                <div v-if="!gradeId" class="px-4 py-3">
+                    <p v-if="!(dashboard.class_rows || []).length" class="text-sm text-slate-500">
+                        Choose a board, then a class, to see chapter-wise done and pending status.
+                    </p>
+                    <table v-else class="w-full text-left text-sm">
+                        <thead>
+                            <tr class="text-xs uppercase tracking-wide text-slate-500">
+                                <th class="py-2 pr-3">Class</th>
+                                <th class="py-2 pr-3">Done</th>
+                                <th class="py-2 pr-3">Pending</th>
+                                <th class="py-2 pr-3">Cases</th>
+                                <th class="py-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in dashboard.class_rows" :key="`${row.board_id}-${row.grade_level_id}`" class="border-t border-slate-100">
+                                <td class="py-2 pr-3 font-semibold text-slate-900">{{ row.board_code }} · {{ row.class_label }}</td>
+                                <td class="py-2 pr-3 text-emerald-800">{{ row.done_count }}</td>
+                                <td class="py-2 pr-3 text-amber-800">{{ row.pending_count }}</td>
+                                <td class="py-2 pr-3">{{ row.cases_count }}</td>
+                                <td class="py-2 text-right">
+                                    <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openClass(row)">
+                                        Open class
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div v-else>
+                    <div class="flex flex-wrap gap-2 px-4 py-3">
                         <button
-                            v-if="row.linked"
+                            v-for="item in [{ id: 'all', label: 'All' }, { id: 'done', label: 'Done' }, { id: 'pending', label: 'Pending' }]"
+                            :key="item.id"
                             type="button"
-                            class="text-sm font-semibold text-teal-800 hover:underline"
-                            @click="openChapterBank(row)"
+                            class="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset"
+                            :class="statusFilter === item.id ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-slate-700 ring-slate-300'"
+                            @click="statusFilter = item.id"
                         >
-                            Open chapter
+                            {{ item.label }}
                         </button>
-                    </li>
-                </ul>
+                    </div>
+                    <p v-if="!visibleChapters.length" class="px-4 pb-4 text-sm text-slate-500">
+                        No chapters match this filter.
+                    </p>
+                    <ul v-else class="divide-y divide-slate-100">
+                        <li
+                            v-for="row in visibleChapters"
+                            :key="row.id"
+                            class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                            :class="String(row.id) === chapterId ? 'bg-teal-50' : ''"
+                        >
+                            <div>
+                                <p class="text-sm font-semibold text-slate-900">{{ row.chapter_label }}</p>
+                                <p class="text-xs text-slate-500">
+                                    {{ row.cases_count }} case{{ row.cases_count === 1 ? '' : 's' }}
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+                                    :class="row.status === 'done' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'"
+                                >
+                                    {{ row.status === 'done' ? 'Done' : 'Pending' }}
+                                </span>
+                                <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openChapter(row.id)">
+                                    {{ row.status === 'done' ? 'Open chapter' : 'Generate' }}
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
             </section>
 
             <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -153,28 +277,21 @@ const grouped = computed(() => props.cases);
                 <p v-if="chapter" class="mt-1 text-sm font-semibold text-teal-900">
                     Saving against {{ chapter.label }}
                 </p>
+                <p v-else class="mt-1 text-sm text-slate-500">
+                    Choose a chapter above before generating or saving.
+                </p>
                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                    <div class="sm:col-span-2">
-                        <InputLabel value="Class and chapter (required)" />
-                        <select v-model="chapterId" class="mt-1 w-full rounded-md border-slate-300 text-sm" @change="onChapterChange">
-                            <option value="">Choose class and chapter</option>
-                            <option v-for="item in chapters" :key="item.id" :value="String(item.id)">{{ item.label }}</option>
-                        </select>
-                        <p class="mt-1 text-xs text-slate-500">
-                            The saved class comes from this chapter. Choose the class and chapter before generating or saving.
-                        </p>
-                    </div>
                     <div>
                         <InputLabel value="Number of cases" />
                         <input v-model.number="total" type="number" min="1" max="12" class="mt-1 w-full rounded-md border-slate-300 text-sm">
                     </div>
-                    <div class="sm:col-span-3">
+                    <div class="sm:col-span-2">
                         <InputLabel value="Focus (optional)" />
                         <input
                             v-model="focus"
                             type="text"
                             class="mt-1 w-full rounded-md border-slate-300 text-sm"
-                            placeholder="e.g. LCM case studies like school Section E; costume rental with x"
+                            placeholder="e.g. making equation and solving, using one variable"
                         >
                     </div>
                 </div>
@@ -217,7 +334,10 @@ const grouped = computed(() => props.cases);
                         Bank · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
                 </div>
-                <ul class="divide-y divide-slate-100">
+                <p v-if="!grouped.length" class="px-4 py-4 text-sm text-slate-500">
+                    No MMWP cases for this filter yet.
+                </p>
+                <ul v-else class="divide-y divide-slate-100">
                     <li
                         v-for="item in grouped"
                         :key="item.id"

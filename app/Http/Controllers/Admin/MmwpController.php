@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Board;
 use App\Models\MmwpCase;
 use App\Models\SyllabusChapter;
 use App\Services\AdminGradeContext;
@@ -21,15 +22,43 @@ class MmwpController extends Controller
 
     public function index(Request $request): Response
     {
-        $this->gradeContext->resolve($request);
         $chapterId = $request->integer('syllabus_chapter_id') ?: null;
         $chapter = $chapterId
             ? SyllabusChapter::query()->with(['syllabusVersion.gradeLevel', 'syllabusVersion.board', 'topics'])->find($chapterId)
             : null;
 
+        if ($chapter?->syllabusVersion) {
+            $this->gradeContext->persist($request, $chapter->syllabusVersion->grade_level_id);
+            $this->gradeContext->persistBoard($request, $chapter->syllabusVersion->board_id);
+        }
+
+        if ($request->exists('board_id')) {
+            $this->gradeContext->persistBoard($request, $request->integer('board_id') ?: null);
+        }
+        if ($request->exists('grade_level_id')) {
+            $this->gradeContext->persist($request, $request->integer('grade_level_id') ?: null);
+        }
+
+        $grade = $this->gradeContext->resolve($request);
+        $boardId = $this->gradeContext->resolveBoardId($request);
+        if (! $boardId && ! $request->exists('board_id')) {
+            $boardId = Board::query()->where('code', 'CBSE')->where('is_active', true)->value('id');
+            if ($boardId) {
+                $this->gradeContext->persistBoard($request, (int) $boardId);
+            }
+        }
+
+        $gradeId = $grade?->id;
+        $choices = $this->mmwp->filterChoices();
+        $dashboard = $this->mmwp->coverageDashboard($boardId ? (int) $boardId : null, $gradeId);
+
         $cases = MmwpCase::query()
             ->withCount('parts')
             ->when($chapterId, fn ($query) => $query->where('syllabus_chapter_id', $chapterId))
+            ->when(! $chapterId && $gradeId, fn ($query) => $query->where('grade_level_id', $gradeId))
+            ->when(! $chapterId && ! $gradeId && $boardId, function ($query) use ($boardId) {
+                $query->whereHas('chapter.syllabusVersion', fn ($inner) => $inner->where('board_id', $boardId));
+            })
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
@@ -48,8 +77,12 @@ class MmwpController extends Controller
 
         return Inertia::render('Admin/Mmwp/Index', [
             'cases' => $cases,
-            'coverage' => $this->mmwp->coverageSummary(),
-            'chapters' => $this->chapterOptions(null),
+            'dashboard' => $dashboard,
+            'boards' => $choices['boards'],
+            'grades' => $choices['grades'],
+            'chapters' => $this->mmwp->chapterChoices($boardId ? (int) $boardId : null, $gradeId),
+            'selectedBoardId' => $boardId ? (int) $boardId : null,
+            'selectedGradeId' => $gradeId,
             'selectedChapterId' => $chapter?->id,
             'chapter' => $chapter ? [
                 'id' => $chapter->id,
@@ -80,7 +113,7 @@ class MmwpController extends Controller
         ]);
 
         return redirect()
-            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter?->id])
+            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
             ->with('mmwp_cursor_prompt', $prompt)
             ->with('mmwp_target_count', (int) ($validated['total'] ?? 5))
             ->with('mmwp_focus', $validated['focus'] ?? '');
@@ -130,34 +163,5 @@ class MmwpController extends Controller
         ]);
 
         return response()->json($this->mmwp->checkCase($mmwp, $validated['answers'], null, true));
-    }
-
-    /**
-     * @return list<array{id: int, label: string}>
-     */
-    private function chapterOptions(?int $gradeLevelId): array
-    {
-        $query = SyllabusChapter::query()
-            ->join('syllabus_versions', 'syllabus_versions.id', '=', 'syllabus_chapters.syllabus_version_id')
-            ->join('grade_levels', 'grade_levels.id', '=', 'syllabus_versions.grade_level_id')
-            ->join('boards', 'boards.id', '=', 'syllabus_versions.board_id')
-            ->orderBy('grade_levels.sort_order')
-            ->orderBy('syllabus_chapters.sort_order')
-            ->select(
-                'syllabus_chapters.id',
-                'syllabus_chapters.chapter_number',
-                'syllabus_chapters.name',
-                'grade_levels.name as grade_name',
-                'boards.code as board_code',
-            );
-
-        if ($gradeLevelId) {
-            $query->where('syllabus_versions.grade_level_id', $gradeLevelId);
-        }
-
-        return $query->get()->map(fn ($chapter) => [
-            'id' => $chapter->id,
-            'label' => "{$chapter->board_code} {$chapter->grade_name} — Ch {$chapter->chapter_number} {$chapter->name}",
-        ])->all();
     }
 }

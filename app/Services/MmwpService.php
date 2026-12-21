@@ -2,12 +2,16 @@
 
 namespace App\Services;
 
+use App\Models\AcademicYear;
+use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\MmwpCase;
 use App\Models\MmwpPart;
 use App\Models\StudentEnrollment;
 use App\Models\StudentMmwpProgress;
+use App\Models\Subject;
 use App\Models\SyllabusChapter;
+use App\Models\SyllabusVersion;
 use App\Models\User;
 use App\Support\AnswerValidationService;
 use Illuminate\Support\Collection;
@@ -298,6 +302,158 @@ PROMPT;
     }
 
     /**
+     * @return array{boards: list<array{id: int, code: string, name: string}>, grades: list<array{id: int, name: string, sort_order: int}>}
+     */
+    public function filterChoices(): array
+    {
+        return [
+            'boards' => Board::query()
+                ->where('is_active', true)
+                ->orderBy('code')
+                ->get(['id', 'code', 'name'])
+                ->map(fn (Board $board) => [
+                    'id' => $board->id,
+                    'code' => $board->code,
+                    'name' => $board->name,
+                ])
+                ->values()
+                ->all(),
+            'grades' => GradeLevel::query()
+                ->where('is_active', true)
+                ->whereIn('sort_order', AdminGradeContext::CLASS_SORT_ORDERS)
+                ->orderBy('sort_order')
+                ->get(['id', 'name', 'sort_order'])
+                ->map(fn (GradeLevel $grade) => [
+                    'id' => $grade->id,
+                    'name' => $grade->name,
+                    'sort_order' => $grade->sort_order,
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function chapterChoices(?int $boardId, ?int $gradeId): array
+    {
+        return $this->syllabusChapters($boardId, $gradeId)
+            ->map(fn (SyllabusChapter $chapter) => [
+                'id' => $chapter->id,
+                'board_id' => $chapter->syllabusVersion?->board_id,
+                'grade_level_id' => $chapter->syllabusVersion?->grade_level_id,
+                'label' => trim(($chapter->syllabusVersion?->board?->code ?? '').' '
+                    .($chapter->syllabusVersion?->gradeLevel?->name ?? '')
+                    .' — Ch '.$chapter->chapter_number.' '.$chapter->name),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array{
+     *     chapters: list<array<string, mixed>>,
+     *     class_rows: list<array<string, mixed>>,
+     *     done_count: int,
+     *     pending_count: int,
+     *     unlinked_count: int
+     * }
+     */
+    public function coverageDashboard(?int $boardId, ?int $gradeId): array
+    {
+        $counts = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->whereNotNull('syllabus_chapter_id')
+            ->selectRaw('syllabus_chapter_id, count(*) as cases_count')
+            ->groupBy('syllabus_chapter_id')
+            ->pluck('cases_count', 'syllabus_chapter_id');
+
+        $unlinked = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->whereNull('syllabus_chapter_id')
+            ->count();
+
+        $chapters = $this->syllabusChapters($boardId, $gradeId)
+            ->map(function (SyllabusChapter $chapter) use ($counts) {
+                $casesCount = (int) ($counts[$chapter->id] ?? 0);
+
+                return [
+                    'id' => $chapter->id,
+                    'board_id' => $chapter->syllabusVersion?->board_id,
+                    'board_code' => $chapter->syllabusVersion?->board?->code,
+                    'grade_level_id' => $chapter->syllabusVersion?->grade_level_id,
+                    'class_label' => $chapter->syllabusVersion?->gradeLevel?->name,
+                    'chapter_number' => $chapter->chapter_number,
+                    'name' => $chapter->name,
+                    'chapter_label' => 'Ch '.$chapter->chapter_number.' · '.$chapter->name,
+                    'cases_count' => $casesCount,
+                    'status' => $casesCount > 0 ? 'done' : 'pending',
+                ];
+            })
+            ->values();
+
+        $classRows = [];
+        if (! $gradeId) {
+            $grouped = $chapters->groupBy(fn (array $row) => ($row['board_id'] ?? 0).'|'.($row['grade_level_id'] ?? 0));
+            foreach ($grouped as $rows) {
+                $first = $rows->first();
+                $done = $rows->where('status', 'done')->count();
+                $classRows[] = [
+                    'board_id' => $first['board_id'],
+                    'board_code' => $first['board_code'],
+                    'grade_level_id' => $first['grade_level_id'],
+                    'class_label' => $first['class_label'],
+                    'chapters_count' => $rows->count(),
+                    'done_count' => $done,
+                    'pending_count' => $rows->count() - $done,
+                    'cases_count' => $rows->sum('cases_count'),
+                ];
+            }
+        }
+
+        return [
+            'chapters' => $gradeId ? $chapters->all() : [],
+            'class_rows' => $classRows,
+            'done_count' => $chapters->where('status', 'done')->count(),
+            'pending_count' => $chapters->where('status', 'pending')->count(),
+            'unlinked_count' => $unlinked,
+        ];
+    }
+
+    /**
+     * @return Collection<int, SyllabusChapter>
+     */
+    private function syllabusChapters(?int $boardId, ?int $gradeId): Collection
+    {
+        $year = AcademicYear::active();
+        $mathsId = Subject::query()->where('code', 'MATHS')->value('id');
+
+        $versionIds = SyllabusVersion::query()
+            ->when($year, fn ($query) => $query->where('academic_year_id', $year->id))
+            ->when($mathsId, fn ($query) => $query->where('subject_id', $mathsId))
+            ->when($boardId, fn ($query) => $query->where('board_id', $boardId))
+            ->when($gradeId, fn ($query) => $query->where('grade_level_id', $gradeId))
+            ->pluck('id');
+
+        if ($versionIds->isEmpty()) {
+            return collect();
+        }
+
+        return SyllabusChapter::query()
+            ->with(['syllabusVersion.board', 'syllabusVersion.gradeLevel'])
+            ->whereIn('syllabus_version_id', $versionIds)
+            ->get()
+            ->sortBy(fn (SyllabusChapter $chapter) => sprintf(
+                '%02d-%s-%s',
+                (int) ($chapter->syllabusVersion?->gradeLevel?->sort_order ?? 99),
+                $chapter->syllabusVersion?->board?->code ?? '',
+                SyllabusChapter::orderKey((string) $chapter->chapter_number),
+            ))
+            ->values();
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     public function coverageSummary(): array
@@ -484,7 +640,7 @@ PROMPT;
 
     private function studentGradeId(User $user): ?int
     {
-        $year = \App\Models\AcademicYear::active();
+        $year = AcademicYear::active();
         if (! $year || ! $user->student) {
             return null;
         }

@@ -148,14 +148,17 @@ class MmwpBankTest extends TestCase
             ->assertRedirect();
 
         $this->actingAs($admin)
-            ->get(route('admin.mmwp.index'))
+            ->get(route('admin.mmwp.index', [
+                'board_id' => $chapter->syllabusVersion->board_id,
+                'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+            ]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Admin/Mmwp/Index')
-                ->has('coverage')
-                ->where('coverage', fn ($coverage) => collect($coverage)->contains(
-                    fn ($row) => ($row['class_label'] ?? '') === 'Class 7'
-                        && (int) ($row['syllabus_chapter_id'] ?? 0) === $chapter->id
+                ->has('dashboard.chapters')
+                ->where('dashboard.chapters', fn ($chapters) => collect($chapters)->contains(
+                    fn ($row) => (int) ($row['id'] ?? 0) === $chapter->id
+                        && ($row['status'] ?? '') === 'done'
                         && (int) ($row['cases_count'] ?? 0) === 1
                 )));
 
@@ -193,6 +196,62 @@ class MmwpBankTest extends TestCase
         $this->assertNotNull($chapterRow);
         $this->assertCount(1, $chapterRow['mmwp_cases']);
         $this->assertSame('School garden fence', $chapterRow['mmwp_cases'][0]['title']);
+    }
+
+    public function test_dashboard_lists_done_and_pending_chapters_for_board_and_class(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $done = $this->class7Chapter();
+        $pending = SyllabusChapter::query()->create([
+            'syllabus_version_id' => $done->syllabus_version_id,
+            'chapter_number' => '6',
+            'name' => 'Integers',
+            'sort_order' => 6,
+        ]);
+
+        app(MmwpService::class)->saveCases([[
+            'title' => 'Garden posts',
+            'topic' => 'Equations',
+            'difficulty' => 'Easy',
+            'stem' => 'A garden uses x posts and 4 extra posts, 19 in all.',
+            'parts' => [
+                [
+                    'part_label' => '(i)',
+                    'question_text' => 'The equation is ____.',
+                    'answer_format' => 'text',
+                    'correct_answer' => 'x+4=19',
+                    'decimal_places' => null,
+                    'method_hint' => 'Write one equation.',
+                    'explanation' => 'x+4=19.',
+                    'marks' => 1,
+                ],
+                [
+                    'part_label' => '(ii)',
+                    'question_text' => 'x is ____.',
+                    'answer_format' => 'integer',
+                    'correct_answer' => '15',
+                    'decimal_places' => null,
+                    'method_hint' => 'Subtract 4.',
+                    'explanation' => 'x = 15.',
+                    'marks' => 1,
+                ],
+            ],
+        ]], $done, $admin->id);
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', [
+                'board_id' => $done->syllabusVersion->board_id,
+                'grade_level_id' => $done->syllabusVersion->grade_level_id,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->where('dashboard.done_count', 1)
+                ->where('dashboard.pending_count', 1)
+                ->where('dashboard.chapters', fn ($chapters) => collect($chapters)->contains(
+                    fn ($row) => (int) ($row['id'] ?? 0) === $pending->id && ($row['status'] ?? '') === 'pending'
+                )));
     }
 
     public function test_import_without_chapter_is_rejected(): void
