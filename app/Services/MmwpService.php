@@ -179,9 +179,13 @@ PROMPT;
      * @param  list<array<string, mixed>>  $cases
      * @return list<MmwpCase>
      */
-    public function saveCases(array $cases, ?SyllabusChapter $chapter, ?int $userId): array
+    public function saveCases(array $cases, SyllabusChapter $chapter, ?int $userId): array
     {
-        $chapter?->loadMissing('syllabusVersion.gradeLevel');
+        $chapter->loadMissing('syllabusVersion.gradeLevel');
+        if (! $chapter->syllabusVersion?->grade_level_id) {
+            throw new InvalidArgumentException('Choose the class chapter before saving MMWP cases.');
+        }
+
         $saved = [];
         $sort = (int) MmwpCase::query()->max('sort_order');
 
@@ -190,12 +194,10 @@ PROMPT;
             $slug = $this->uniqueSlug($case['title']);
             $row = MmwpCase::query()->create([
                 'slug' => $slug,
-                'grade_level_id' => $chapter?->syllabusVersion?->grade_level_id,
-                'syllabus_chapter_id' => $chapter?->id,
-                'class_label' => $chapter?->syllabusVersion?->gradeLevel?->name,
-                'chapter_label' => $chapter
-                    ? 'Ch '.$chapter->chapter_number.' · '.$chapter->name
-                    : ($case['topic'] ?: 'Word problems'),
+                'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+                'syllabus_chapter_id' => $chapter->id,
+                'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
+                'chapter_label' => 'Ch '.$chapter->chapter_number.' · '.$chapter->name,
                 'topic' => $case['topic'] ?: null,
                 'title' => $case['title'],
                 'stem' => $case['stem'],
@@ -221,25 +223,118 @@ PROMPT;
     /**
      * @return Collection<int, MmwpCase>
      */
-    public function catalogFor(?User $user): Collection
+    public function catalogFor(?User $user, ?int $chapterId = null): Collection
     {
         $query = MmwpCase::query()
             ->where('status', MmwpCase::STATUS_PUBLISHED)
             ->withCount('parts')
+            ->when($chapterId, fn ($inner) => $inner->where('syllabus_chapter_id', $chapterId))
             ->orderBy('sort_order')
             ->orderBy('id');
 
         if ($user?->isStudent()) {
             $gradeId = $this->studentGradeId($user);
-            $query->where(function ($inner) use ($gradeId) {
-                $inner->whereNull('grade_level_id');
+            $gradeName = $gradeId
+                ? (string) GradeLevel::query()->whereKey($gradeId)->value('name')
+                : '';
+            $query->where(function ($inner) use ($gradeId, $gradeName) {
                 if ($gradeId) {
-                    $inner->orWhere('grade_level_id', $gradeId);
+                    $inner->where('grade_level_id', $gradeId);
+                }
+                if ($gradeName !== '') {
+                    $inner->orWhere(function ($fallback) use ($gradeName) {
+                        $fallback->whereNull('grade_level_id')
+                            ->where('class_label', $gradeName);
+                    });
+                }
+                if (! $gradeId && $gradeName === '') {
+                    $inner->whereRaw('1 = 0');
                 }
             });
         }
 
         return $query->get();
+    }
+
+    /**
+     * @param  list<int>  $chapterIds
+     * @return array<int, list<array<string, mixed>>>
+     */
+    public function casesForSyllabusChapters(array $chapterIds, ?User $user = null): array
+    {
+        $chapterIds = array_values(array_unique(array_filter(array_map('intval', $chapterIds))));
+        if ($chapterIds === []) {
+            return [];
+        }
+
+        $student = $user?->isStudent() === true;
+        $rows = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->whereIn('syllabus_chapter_id', $chapterIds)
+            ->withCount('parts')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        $grouped = [];
+        foreach ($rows as $case) {
+            $chapterId = (int) $case->syllabus_chapter_id;
+            $grouped[$chapterId][] = [
+                'id' => $case->id,
+                'title' => $case->title,
+                'topic' => $case->topic,
+                'difficulty' => $case->difficulty,
+                'parts_count' => $case->parts_count,
+                'open_url' => $student
+                    ? route('student.mmwp.show', $case)
+                    : route('admin.mmwp.play', $case),
+                'catalog_url' => $student
+                    ? route('student.mmwp.catalog', ['chapter' => $chapterId])
+                    : route('admin.mmwp.index', ['syllabus_chapter_id' => $chapterId]),
+            ];
+        }
+
+        return $grouped;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function coverageSummary(): array
+    {
+        $rows = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->orderBy('class_label')
+            ->orderBy('chapter_label')
+            ->get(['id', 'class_label', 'chapter_label', 'grade_level_id', 'syllabus_chapter_id', 'title']);
+
+        $groups = [];
+        foreach ($rows as $case) {
+            $class = trim((string) ($case->class_label ?: 'Unlinked class'));
+            $chapter = trim((string) ($case->chapter_label ?: 'Unlinked chapter'));
+            $key = $class.'|'.$chapter.'|'.((int) $case->syllabus_chapter_id);
+            $groups[$key] ??= [
+                'class_label' => $class,
+                'chapter_label' => $chapter,
+                'grade_level_id' => $case->grade_level_id,
+                'syllabus_chapter_id' => $case->syllabus_chapter_id,
+                'cases_count' => 0,
+                'linked' => (bool) $case->syllabus_chapter_id,
+            ];
+            $groups[$key]['cases_count']++;
+        }
+
+        $summary = array_values($groups);
+        usort($summary, function (array $left, array $right) {
+            $byClass = strnatcasecmp((string) $left['class_label'], (string) $right['class_label']);
+            if ($byClass !== 0) {
+                return $byClass;
+            }
+
+            return strnatcasecmp((string) $left['chapter_label'], (string) $right['chapter_label']);
+        });
+
+        return $summary;
     }
 
     public function studentCanOpen(User $user, MmwpCase $case): bool
@@ -250,11 +345,16 @@ PROMPT;
         if (! $user->isStudent()) {
             return true;
         }
-        if ($case->grade_level_id === null) {
-            return true;
+        $gradeId = $this->studentGradeId($user);
+        if ($case->grade_level_id !== null) {
+            return $gradeId === (int) $case->grade_level_id;
         }
 
-        return $this->studentGradeId($user) === (int) $case->grade_level_id;
+        $gradeName = $gradeId
+            ? (string) GradeLevel::query()->whereKey($gradeId)->value('name')
+            : '';
+
+        return $gradeName !== '' && strcasecmp($gradeName, (string) $case->class_label) === 0;
     }
 
     /**

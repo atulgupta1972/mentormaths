@@ -15,6 +15,7 @@ const props = defineProps({
     chapterTests: Array,
     writtenSheets: { type: Array, default: () => [] },
     formulaSets: { type: Array, default: () => [] },
+    mmwpCases: { type: Array, default: () => [] },
     perfectionSets: { type: Array, default: () => [] },
     bookContent: { type: Array, default: () => [] },
     contentUploaders: { type: Array, default: () => [] },
@@ -262,6 +263,13 @@ const clearBank = (card) => {
                     class="rounded-md border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-950 hover:bg-rose-100"
                 >
                     Add Mentormaths Perfection
+                </Link>
+                <Link
+                    v-if="isAdmin"
+                    :href="route('admin.mmwp.index', { syllabus_chapter_id: chapter.id })"
+                    class="rounded-md border border-teal-300 bg-teal-50 px-4 py-2 text-sm font-medium text-teal-950 hover:bg-teal-100"
+                >
+                    Add MMWP
                 </Link>
                 <Link
                     v-if="isAdmin"
@@ -683,6 +691,34 @@ const clearBank = (card) => {
                     </div>
                     </div>
                 </div>
+
+                <section v-if="mmwpCases.length" class="rounded-xl border border-teal-200 bg-white p-4 shadow-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="text-sm font-extrabold uppercase tracking-wide text-teal-900">
+                            MMWP word problems · {{ mmwpCases.length }}
+                        </h3>
+                        <Link
+                            v-if="isAdmin"
+                            :href="route('admin.mmwp.index', { syllabus_chapter_id: chapter.id })"
+                            class="text-sm font-semibold text-teal-800 hover:underline"
+                        >
+                            Open MMWP bank
+                        </Link>
+                    </div>
+                    <ul class="mt-3 divide-y divide-slate-100">
+                        <li
+                            v-for="item in mmwpCases"
+                            :key="item.id"
+                            class="flex items-center justify-between gap-3 py-2"
+                        >
+                            <div>
+                                <p class="font-semibold text-slate-900">{{ item.title }}</p>
+                                <p class="text-xs text-slate-500">{{ item.difficulty }} · {{ item.parts_count }} blanks</p>
+                            </div>
+                            <Link :href="item.play_url" class="text-sm font-semibold text-teal-800 hover:underline">Preview</Link>
+                        </li>
+                    </ul>
+                </section>
 
                 <div v-if="!topicSetCards.length && !chapterPracticeBankCards.length && !chapterBankCards.length && !chapterTests?.length && !writtenSheets?.length" class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-8 text-center text-sm text-gray-500">
                     No questions or sets in this chapter yet.

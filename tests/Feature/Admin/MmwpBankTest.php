@@ -2,8 +2,17 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Models\AcademicYear;
+use App\Models\Board;
+use App\Models\GradeLevel;
 use App\Models\MmwpCase;
+use App\Models\Student;
+use App\Models\StudentEnrollment;
+use App\Models\Subject;
+use App\Models\SyllabusChapter;
+use App\Models\SyllabusVersion;
 use App\Models\User;
+use App\Services\ClassCoverageService;
 use App\Services\MmwpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -34,8 +43,11 @@ class MmwpBankTest extends TestCase
         $this->withoutVite();
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
 
+        $chapter = $this->class7Chapter();
+
         $this->actingAs($admin)
             ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
                 'json' => json_encode([
                     'cases' => [[
                         'title' => 'Imported tile case',
@@ -68,6 +80,9 @@ class MmwpBankTest extends TestCase
             ->assertRedirect();
 
         $case = MmwpCase::query()->where('title', 'Imported tile case')->firstOrFail();
+        $this->assertSame($chapter->id, $case->syllabus_chapter_id);
+        $this->assertSame('Class 7', $case->class_label);
+        $this->assertSame('Ch 7 · Finding The Unknown', $case->chapter_label);
 
         $this->actingAs($admin)
             ->get(route('admin.mmwp.play', $case))
@@ -86,5 +101,134 @@ class MmwpBankTest extends TestCase
             ])
             ->assertOk()
             ->assertJsonPath('all_ok', true);
+    }
+
+    public function test_coverage_and_student_chapter_show_imported_class7_cases(): void
+    {
+        $this->withoutVite();
+        $this->withoutMiddleware([
+            \App\Http\Middleware\EnsureParentContactMapped::class,
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'School garden fence',
+                        'topic' => 'Simple equations',
+                        'difficulty' => 'Easy',
+                        'stem' => 'A school garden fence uses x posts and 4 extra posts, 19 posts in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation in x.',
+                                'explanation' => 'x extra 4 posts make 19, so x+4=19.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4 from both sides.',
+                                'explanation' => 'x = 19 - 4 = 15.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->has('coverage')
+                ->where('coverage', fn ($coverage) => collect($coverage)->contains(
+                    fn ($row) => ($row['class_label'] ?? '') === 'Class 7'
+                        && (int) ($row['syllabus_chapter_id'] ?? 0) === $chapter->id
+                        && (int) ($row['cases_count'] ?? 0) === 1
+                )));
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+        $student = Student::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Class 7 Student',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+        $enrollment = StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('student.mmwp.catalog'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/Mmwp/Catalog')
+                ->has('cases', 1)
+                ->where('cases.0.title', 'School garden fence')
+                ->where('cases.0.class_label', 'Class 7'));
+
+        $coverage = app(ClassCoverageService::class)->forEnrollment($enrollment);
+        $chapterRow = collect($coverage['chapters'])->firstWhere('id', $chapter->id);
+        $this->assertNotNull($chapterRow);
+        $this->assertCount(1, $chapterRow['mmwp_cases']);
+        $this->assertSame('School garden fence', $chapterRow['mmwp_cases'][0]['title']);
+    }
+
+    public function test_import_without_chapter_is_rejected(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'json' => '{"cases":[]}',
+            ])
+            ->assertSessionHasErrors('syllabus_chapter_id');
+    }
+
+    private function class7Chapter(): SyllabusChapter
+    {
+        $grade = GradeLevel::query()->create(['name' => 'Class 7', 'sort_order' => 7, 'is_active' => true]);
+        $board = Board::query()->create(['code' => 'CBSE', 'name' => 'CBSE', 'is_active' => true]);
+        $year = AcademicYear::query()->create([
+            'name' => '2026-27',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2027-02-28',
+            'is_active' => true,
+        ]);
+        $subject = Subject::query()->create(['code' => 'MATHS', 'name' => 'Mathematics']);
+        $version = SyllabusVersion::query()->create([
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'subject_id' => $subject->id,
+            'academic_year_id' => $year->id,
+        ]);
+
+        return SyllabusChapter::query()->create([
+            'syllabus_version_id' => $version->id,
+            'chapter_number' => '7',
+            'name' => 'Finding The Unknown',
+            'sort_order' => 7,
+        ]);
     }
 }

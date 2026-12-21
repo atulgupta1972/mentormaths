@@ -28,6 +28,7 @@ class ClassCoverageService
         private SetAssignmentService $assignmentService,
         private StudentConceptPathService $conceptPathLearn,
         private MmmCardService $mmmCards,
+        private MmwpService $mmwp,
     ) {}
 
     /**
@@ -83,6 +84,7 @@ class ClassCoverageService
             (int) $enrollment->student_id,
         );
         $mmmByChapter = $this->mmmCards->ctasForSyllabusChapters($learner, $syllabusChapterIds);
+        $mmwpByChapter = $this->mmwp->casesForSyllabusChapters($syllabusChapterIds, $learner);
 
         $chapters = $chapterOptions->values()->map(function (array $chapter) use (
             $coverages,
@@ -92,6 +94,8 @@ class ClassCoverageService
             $availabilityColumns,
             $conceptLearnByChapter,
             $mmmByChapter,
+            $mmwpByChapter,
+            $learner,
             &$underStudyId,
         ) {
             $coverage = $coverages->get($chapter['id']);
@@ -134,6 +138,12 @@ class ClassCoverageService
                 'performance' => $chapterMetrics->get($chapter['id'])?->performance,
                 'concept_learn' => $conceptLearnByChapter[(int) $chapter['id']] ?? null,
                 'mmm_cards' => $mmmByChapter[(int) $chapter['id']] ?? [],
+                'mmwp_cases' => $mmwpByChapter[(int) $chapter['id']] ?? [],
+                'mmwp_catalog_url' => ($mmwpByChapter[(int) $chapter['id']] ?? []) !== []
+                    ? (($learner?->isStudent() === true)
+                        ? route('student.mmwp.catalog', ['chapter' => (int) $chapter['id']])
+                        : route('admin.mmwp.index', ['syllabus_chapter_id' => (int) $chapter['id']]))
+                    : null,
             ];
         })->sort(function (array $left, array $right) {
             $byNumber = strcmp(

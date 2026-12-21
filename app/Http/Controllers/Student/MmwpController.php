@@ -14,18 +14,20 @@ class MmwpController extends Controller
 {
     public function __construct(private MmwpService $mmwp) {}
 
-    public function catalog(): Response
+    public function catalog(Request $request): Response
     {
         $user = auth()->user();
         abort_unless($user, 403);
 
-        $cases = $this->mmwp->catalogFor($user)->map(fn (MmwpCase $case) => [
+        $chapterId = $request->integer('chapter') ?: null;
+        $cases = $this->mmwp->catalogFor($user, $chapterId)->map(fn (MmwpCase $case) => [
             'id' => $case->id,
             'title' => $case->title,
             'topic' => $case->topic,
             'stem' => $case->stem,
             'class_label' => $case->class_label,
             'chapter_label' => $case->chapter_label,
+            'syllabus_chapter_id' => $case->syllabus_chapter_id,
             'difficulty' => $case->difficulty,
             'parts_count' => $case->parts_count,
             'open_url' => route('student.mmwp.show', $case),
@@ -33,6 +35,7 @@ class MmwpController extends Controller
 
         return Inertia::render('Student/Mmwp/Catalog', [
             'cases' => $cases,
+            'chapter_id' => $chapterId,
         ]);
     }
 
@@ -43,7 +46,9 @@ class MmwpController extends Controller
         return Inertia::render('Student/Mmwp/Play', [
             ...$this->mmwp->playPayload($mmwp, $user),
             'check_url' => route('student.mmwp.check', $mmwp),
-            'back_url' => route('student.mmwp.catalog'),
+            'back_url' => $mmwp->syllabus_chapter_id
+                ? route('student.mmwp.catalog', ['chapter' => $mmwp->syllabus_chapter_id])
+                : route('student.mmwp.catalog'),
             'is_staff_preview' => false,
         ]);
     }

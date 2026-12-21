@@ -21,7 +21,7 @@ class MmwpController extends Controller
 
     public function index(Request $request): Response
     {
-        $grade = $this->gradeContext->resolve($request);
+        $this->gradeContext->resolve($request);
         $chapterId = $request->integer('syllabus_chapter_id') ?: null;
         $chapter = $chapterId
             ? SyllabusChapter::query()->with(['syllabusVersion.gradeLevel', 'syllabusVersion.board', 'topics'])->find($chapterId)
@@ -29,6 +29,7 @@ class MmwpController extends Controller
 
         $cases = MmwpCase::query()
             ->withCount('parts')
+            ->when($chapterId, fn ($query) => $query->where('syllabus_chapter_id', $chapterId))
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
@@ -41,12 +42,14 @@ class MmwpController extends Controller
                 'difficulty' => $case->difficulty,
                 'parts_count' => $case->parts_count,
                 'status' => $case->status,
+                'syllabus_chapter_id' => $case->syllabus_chapter_id,
                 'play_url' => route('admin.mmwp.play', $case),
             ]);
 
         return Inertia::render('Admin/Mmwp/Index', [
             'cases' => $cases,
-            'chapters' => $this->chapterOptions($grade?->id),
+            'coverage' => $this->mmwp->coverageSummary(),
+            'chapters' => $this->chapterOptions(null),
             'selectedChapterId' => $chapter?->id,
             'chapter' => $chapter ? [
                 'id' => $chapter->id,
@@ -64,14 +67,12 @@ class MmwpController extends Controller
     public function prompt(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'syllabus_chapter_id' => ['nullable', 'exists:syllabus_chapters,id'],
+            'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
             'total' => ['nullable', 'integer', 'min:1', 'max:12'],
             'focus' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $chapter = ! empty($validated['syllabus_chapter_id'])
-            ? SyllabusChapter::query()->find($validated['syllabus_chapter_id'])
-            : null;
+        $chapter = SyllabusChapter::query()->findOrFail($validated['syllabus_chapter_id']);
 
         $prompt = $this->mmwp->cursorPrompt($chapter, [
             'total' => (int) ($validated['total'] ?? 5),
@@ -88,13 +89,13 @@ class MmwpController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'syllabus_chapter_id' => ['nullable', 'exists:syllabus_chapters,id'],
+            'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
             'json' => ['required', 'string'],
         ]);
 
-        $chapter = ! empty($validated['syllabus_chapter_id'])
-            ? SyllabusChapter::query()->find($validated['syllabus_chapter_id'])
-            : null;
+        $chapter = SyllabusChapter::query()
+            ->with(['syllabusVersion.gradeLevel'])
+            ->findOrFail($validated['syllabus_chapter_id']);
 
         try {
             $cases = $this->mmwp->parseImport($validated['json']);
@@ -103,9 +104,11 @@ class MmwpController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
+        $class = $chapter->syllabusVersion?->gradeLevel?->name ?: 'the class';
+
         return redirect()
-            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter?->id])
-            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved to the question bank.');
+            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
+            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · Ch '.$chapter->chapter_number.' '.$chapter->name.'.');
     }
 
     public function play(MmwpCase $mmwp): Response
@@ -152,7 +155,7 @@ class MmwpController extends Controller
             $query->where('syllabus_versions.grade_level_id', $gradeLevelId);
         }
 
-        return $query->limit(200)->get()->map(fn ($chapter) => [
+        return $query->get()->map(fn ($chapter) => [
             'id' => $chapter->id,
             'label' => "{$chapter->board_code} {$chapter->grade_name} — Ch {$chapter->chapter_number} {$chapter->name}",
         ])->all();

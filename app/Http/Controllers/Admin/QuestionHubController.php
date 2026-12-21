@@ -508,6 +508,21 @@ class QuestionHubController extends Controller
                 ->get(['id', 'name', 'email']),
             'writtenSheets' => $writtenSheets,
             'formulaSets' => $formulaSets,
+            'mmwpCases' => \App\Models\MmwpCase::query()
+                ->where('syllabus_chapter_id', $chapter->id)
+                ->where('status', \App\Models\MmwpCase::STATUS_PUBLISHED)
+                ->withCount('parts')
+                ->orderBy('sort_order')
+                ->get()
+                ->map(fn ($case) => [
+                    'id' => $case->id,
+                    'title' => $case->title,
+                    'difficulty' => $case->difficulty,
+                    'parts_count' => $case->parts_count,
+                    'play_url' => route('admin.mmwp.play', $case),
+                ])
+                ->values()
+                ->all(),
             'stats' => [
                 'topics_count' => $topicModels->count(),
                 'questions_count' => $topicModels->sum('questions_count'),

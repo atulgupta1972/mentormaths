@@ -3,10 +3,11 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
     cases: { type: Array, default: () => [] },
+    coverage: { type: Array, default: () => [] },
     chapters: { type: Array, default: () => [] },
     selectedChapterId: { type: [Number, String, null], default: null },
     chapter: { type: Object, default: null },
@@ -17,7 +18,7 @@ const props = defineProps({
 });
 
 const page = usePage();
-const chapterId = ref(props.selectedChapterId || '');
+const chapterId = ref(props.selectedChapterId ? String(props.selectedChapterId) : '');
 const total = ref(Number(props.targetCount) || 5);
 const focus = ref(props.focus || '');
 const jsonInput = ref('');
@@ -35,7 +36,10 @@ const saveForm = useForm({
 });
 
 const generatePrompt = () => {
-    promptForm.syllabus_chapter_id = chapterId.value || '';
+    if (!chapterId.value) {
+        return;
+    }
+    promptForm.syllabus_chapter_id = chapterId.value;
     promptForm.total = total.value;
     promptForm.focus = focus.value;
     promptForm.post(route('admin.mmwp.prompt'));
@@ -53,9 +57,29 @@ const copyPrompt = async () => {
 };
 
 const saveCases = () => {
-    saveForm.syllabus_chapter_id = chapterId.value || '';
+    if (!chapterId.value) {
+        return;
+    }
+    saveForm.syllabus_chapter_id = chapterId.value;
     saveForm.json = jsonInput.value;
     saveForm.post(route('admin.mmwp.store'));
+};
+
+const openChapterBank = (row) => {
+    if (!row?.syllabus_chapter_id) {
+        return;
+    }
+    router.get(route('admin.mmwp.index', { syllabus_chapter_id: row.syllabus_chapter_id }));
+};
+
+watch(() => props.selectedChapterId, (id) => {
+    chapterId.value = id ? String(id) : '';
+});
+
+const onChapterChange = () => {
+    router.get(route('admin.mmwp.index'), chapterId.value ? { syllabus_chapter_id: chapterId.value } : {}, {
+        preserveScroll: true,
+    });
 };
 
 const grouped = computed(() => props.cases);
@@ -88,15 +112,57 @@ const grouped = computed(() => props.cases);
                 {{ page.props.flash?.error || pageError }}
             </p>
 
+            <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+                <div class="border-b border-slate-100 bg-slate-50 px-4 py-2">
+                    <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
+                        Coverage · classes and chapters generated
+                    </h3>
+                </div>
+                <p v-if="!coverage.length" class="px-4 py-4 text-sm text-slate-500">
+                    No MMWP cases yet.
+                </p>
+                <ul v-else class="divide-y divide-slate-100">
+                    <li
+                        v-for="row in coverage"
+                        :key="`${row.class_label}-${row.chapter_label}-${row.syllabus_chapter_id || 'none'}`"
+                        class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                    >
+                        <div>
+                            <p class="text-sm font-semibold text-slate-900">
+                                {{ row.class_label }} · {{ row.chapter_label }}
+                            </p>
+                            <p class="text-xs text-slate-500">
+                                {{ row.cases_count }} case{{ row.cases_count === 1 ? '' : 's' }}
+                                · {{ row.linked ? 'Linked to chapter' : 'Not linked to a syllabus chapter yet' }}
+                            </p>
+                        </div>
+                        <button
+                            v-if="row.linked"
+                            type="button"
+                            class="text-sm font-semibold text-teal-800 hover:underline"
+                            @click="openChapterBank(row)"
+                        >
+                            Open chapter
+                        </button>
+                    </li>
+                </ul>
+            </section>
+
             <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">1. Make the AI prompt</h3>
+                <p v-if="chapter" class="mt-1 text-sm font-semibold text-teal-900">
+                    Saving against {{ chapter.label }}
+                </p>
                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
                     <div class="sm:col-span-2">
-                        <InputLabel value="Chapter (optional)" />
-                        <select v-model="chapterId" class="mt-1 w-full rounded-md border-slate-300 text-sm">
-                            <option value="">Any / not linked yet</option>
-                            <option v-for="item in chapters" :key="item.id" :value="item.id">{{ item.label }}</option>
+                        <InputLabel value="Class and chapter (required)" />
+                        <select v-model="chapterId" class="mt-1 w-full rounded-md border-slate-300 text-sm" @change="onChapterChange">
+                            <option value="">Choose class and chapter</option>
+                            <option v-for="item in chapters" :key="item.id" :value="String(item.id)">{{ item.label }}</option>
                         </select>
+                        <p class="mt-1 text-xs text-slate-500">
+                            The saved class comes from this chapter. Choose the class and chapter before generating or saving.
+                        </p>
                     </div>
                     <div>
                         <InputLabel value="Number of cases" />
@@ -112,7 +178,7 @@ const grouped = computed(() => props.cases);
                         >
                     </div>
                 </div>
-                <PrimaryButton class="mt-3" :disabled="promptForm.processing" @click="generatePrompt">
+                <PrimaryButton class="mt-3" :disabled="promptForm.processing || !chapterId" @click="generatePrompt">
                     Generate prompt
                 </PrimaryButton>
 
@@ -140,15 +206,15 @@ const grouped = computed(() => props.cases);
                     class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
                     placeholder='{ "cases": [ ... ] }'
                 />
-                <PrimaryButton class="mt-3" :disabled="saveForm.processing || !jsonInput.trim()" @click="saveCases">
-                    Save cases to the bank
+                <PrimaryButton class="mt-3" :disabled="saveForm.processing || !jsonInput.trim() || !chapterId" @click="saveCases">
+                    Save cases to this chapter
                 </PrimaryButton>
             </section>
 
             <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
                 <div class="border-b border-slate-100 bg-slate-50 px-4 py-2">
                     <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
-                        Bank · {{ grouped.length }} cases
+                        Bank · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
                 </div>
                 <ul class="divide-y divide-slate-100">

@@ -5,12 +5,13 @@ import { computed } from 'vue';
 
 const props = defineProps({
     cases: { type: Array, default: () => [] },
+    chapter_id: { type: [Number, String, null], default: null },
 });
 
 const groups = computed(() => {
     const map = {};
     props.cases.forEach((item) => {
-        const key = item.chapter_label || 'Word problems';
+        const key = `${item.class_label || 'Class'} · ${item.chapter_label || 'Word problems'}`;
         map[key] ??= [];
         map[key].push(item);
     });
@@ -29,14 +30,18 @@ const groups = computed(() => {
 
         <div class="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
             <p class="text-sm text-slate-600">
-                Each case is a school-style word problem. Read the story, then fill every blank on the same screen.
+                Each case is a school-style word problem for your class chapter. Read the story, then fill every blank on the same screen.
+            </p>
+            <p v-if="chapter_id" class="text-sm font-semibold text-teal-900">
+                Showing word problems for this chapter.
+                <Link :href="route('student.mmwp.catalog')" class="ml-2 font-semibold text-teal-800 hover:underline">Show all chapters</Link>
             </p>
 
             <p
                 v-if="!cases.length"
                 class="rounded-lg bg-white px-4 py-8 text-center text-sm text-slate-500 shadow-sm ring-1 ring-gray-200"
             >
-                No word problems for this class yet.
+                No word problems for this class chapter yet.
             </p>
 
             <section

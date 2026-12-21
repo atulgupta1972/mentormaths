@@ -1555,13 +1555,49 @@ const startRevision = (item) => {
                                 </div>
 
                                 <div
-                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter))"
+                                    v-if="chapter.mmwp_cases && chapter.mmwp_cases.length"
+                                    class="mb-4 rounded-xl border border-teal-200 bg-white p-3 shadow-sm"
+                                >
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <p class="text-[11px] font-extrabold uppercase tracking-wide text-teal-900">
+                                            Word problems · {{ chapter.mmwp_cases.length }}
+                                        </p>
+                                        <Link
+                                            v-if="chapter.mmwp_catalog_url"
+                                            :href="chapter.mmwp_catalog_url"
+                                            class="text-xs font-semibold text-teal-800 hover:underline"
+                                        >
+                                            Open chapter word problems
+                                        </Link>
+                                    </div>
+                                    <ul class="mt-2 divide-y divide-slate-100">
+                                        <li
+                                            v-for="item in chapter.mmwp_cases"
+                                            :key="`mmwp-${item.id}`"
+                                            class="flex items-center justify-between gap-3 py-1.5"
+                                        >
+                                            <div>
+                                                <p class="text-sm font-semibold text-slate-900">{{ item.title }}</p>
+                                                <p class="text-[11px] text-slate-500">{{ item.difficulty }} · {{ item.parts_count }} blanks</p>
+                                            </div>
+                                            <Link
+                                                :href="item.open_url"
+                                                class="text-xs font-bold text-teal-800 hover:underline"
+                                            >
+                                                Open
+                                            </Link>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <div
+                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter)) && !(chapter.mmwp_cases && chapter.mmwp_cases.length)"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
                                 </div>
                                 <div
-                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length)"
+                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length) && !(chapter.mmwp_cases && chapter.mmwp_cases.length)"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
