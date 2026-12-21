@@ -387,6 +387,27 @@ class MmwpBankTest extends TestCase
         );
     }
 
+    public function test_unlinked_filter_lists_the_starter_cases(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', [
+                'board_id' => $chapter->syllabusVersion->board_id,
+                'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+                'unlinked' => 1,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->where('showUnlinked', true)
+                ->where('dashboard.unlinked_count', 10)
+                ->has('cases', 10)
+                ->where('cases.0.title', 'Shepherd and the three gates'));
+    }
+
     public function test_import_without_chapter_is_rejected(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);

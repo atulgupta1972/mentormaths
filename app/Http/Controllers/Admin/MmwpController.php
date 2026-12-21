@@ -49,14 +49,16 @@ class MmwpController extends Controller
         }
 
         $gradeId = $grade?->id;
+        $showUnlinked = $request->boolean('unlinked');
         $choices = $this->mmwp->filterChoices();
         $dashboard = $this->mmwp->coverageDashboard($boardId ? (int) $boardId : null, $gradeId);
 
         $cases = MmwpCase::query()
             ->withCount('parts')
-            ->when($chapterId, fn ($query) => $query->where('syllabus_chapter_id', $chapterId))
-            ->when(! $chapterId && $gradeId, fn ($query) => $query->where('grade_level_id', $gradeId))
-            ->when(! $chapterId && ! $gradeId && $boardId, function ($query) use ($boardId) {
+            ->when($showUnlinked, fn ($query) => $query->whereNull('syllabus_chapter_id'))
+            ->when(! $showUnlinked && $chapterId, fn ($query) => $query->where('syllabus_chapter_id', $chapterId))
+            ->when(! $showUnlinked && ! $chapterId && $gradeId, fn ($query) => $query->where('grade_level_id', $gradeId))
+            ->when(! $showUnlinked && ! $chapterId && ! $gradeId && $boardId, function ($query) use ($boardId) {
                 $query->whereHas('chapter.syllabusVersion', fn ($inner) => $inner->where('board_id', $boardId));
             })
             ->orderBy('sort_order')
@@ -84,6 +86,7 @@ class MmwpController extends Controller
             'selectedBoardId' => $boardId ? (int) $boardId : null,
             'selectedGradeId' => $gradeId,
             'selectedChapterId' => $chapter?->id,
+            'showUnlinked' => $showUnlinked,
             'chapter' => $chapter ? [
                 'id' => $chapter->id,
                 'label' => ($chapter->syllabusVersion?->board?->code ?? '').' '

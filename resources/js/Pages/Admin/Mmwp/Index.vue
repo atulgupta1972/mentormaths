@@ -14,6 +14,7 @@ const props = defineProps({
     selectedBoardId: { type: [Number, String, null], default: null },
     selectedGradeId: { type: [Number, String, null], default: null },
     selectedChapterId: { type: [Number, String, null], default: null },
+    showUnlinked: { type: Boolean, default: false },
     chapter: { type: Object, default: null },
     cursorPrompt: { type: String, default: null },
     targetCount: { type: [Number, String], default: 5 },
@@ -57,6 +58,15 @@ const applyFilters = (next = {}) => {
     };
 
     router.get(route('admin.mmwp.index'), query, { preserveScroll: true });
+};
+
+const showUnlinkedCases = () => {
+    router.get(route('admin.mmwp.index'), {
+        board_id: boardId.value,
+        grade_level_id: gradeId.value,
+        syllabus_chapter_id: chapterId.value,
+        unlinked: 1,
+    }, { preserveScroll: true });
 };
 
 const onBoardChange = () => {
@@ -194,8 +204,14 @@ const grouped = computed(() => props.cases);
                         {{ dashboard.done_count || 0 }} done · {{ dashboard.pending_count || 0 }} pending
                     </p>
                 </div>
-                <p v-if="dashboard.unlinked_count" class="border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950">
-                    {{ dashboard.unlinked_count }} starter case{{ dashboard.unlinked_count === 1 ? '' : 's' }} still unlinked to a syllabus chapter.
+                <p v-if="dashboard.unlinked_count" class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+                    <span>
+                        {{ dashboard.unlinked_count }} starter case{{ dashboard.unlinked_count === 1 ? '' : 's' }} still unlinked to a syllabus chapter.
+                        These are the original Class 4 bank.
+                    </span>
+                    <button type="button" class="font-semibold text-teal-800 hover:underline" @click="showUnlinkedCases">
+                        Show these {{ dashboard.unlinked_count }}
+                    </button>
                 </p>
 
                 <div v-if="!gradeId" class="px-4 py-3">
@@ -332,7 +348,7 @@ const grouped = computed(() => props.cases);
             <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
                 <div class="border-b border-slate-100 bg-slate-50 px-4 py-2">
                     <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
-                        Bank · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
+                        {{ showUnlinked ? 'Unlinked starter cases' : 'Bank' }} · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
                 </div>
                 <p v-if="!grouped.length" class="px-4 py-4 text-sm text-slate-500">
