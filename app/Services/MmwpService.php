@@ -243,6 +243,23 @@ PROMPT;
         });
     }
 
+    public function linkCase(MmwpCase $case, SyllabusChapter $chapter): MmwpCase
+    {
+        $chapter->loadMissing('syllabusVersion.gradeLevel');
+        if (! $chapter->syllabusVersion?->grade_level_id) {
+            throw new InvalidArgumentException('Choose the class chapter before saving this MMWP case.');
+        }
+
+        $case->update([
+            'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
+            'syllabus_chapter_id' => $chapter->id,
+            'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
+            'chapter_label' => $this->chapterLabel($chapter),
+        ]);
+
+        return $case->refresh();
+    }
+
     public function chapterLabel(SyllabusChapter $chapter): string
     {
         $number = trim((string) $chapter->chapter_number);

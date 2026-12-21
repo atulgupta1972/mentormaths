@@ -152,6 +152,29 @@ class MmwpController extends Controller
             ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).'.');
     }
 
+    public function link(Request $request, MmwpCase $mmwp): RedirectResponse
+    {
+        $validated = $request->validate([
+            'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
+        ]);
+
+        $chapter = SyllabusChapter::query()
+            ->with(['syllabusVersion.gradeLevel'])
+            ->findOrFail($validated['syllabus_chapter_id']);
+
+        try {
+            $this->mmwp->linkCase($mmwp, $chapter);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $class = $chapter->syllabusVersion?->gradeLevel?->name ?: 'the class';
+
+        return redirect()
+            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
+            ->with('success', $mmwp->title.' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).'.');
+    }
+
     public function play(MmwpCase $mmwp): Response
     {
         abort_unless($mmwp->isPublished() || auth()->user()?->isAdmin(), 404);

@@ -408,6 +408,29 @@ class MmwpBankTest extends TestCase
                 ->where('cases.0.title', 'Shepherd and the three gates'));
     }
 
+    public function test_admin_can_save_an_unlinked_starter_case_to_a_chapter(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $case = MmwpCase::query()->where('slug', 'shepherd-and-the-three-gates')->firstOrFail();
+
+        $this->assertNull($case->syllabus_chapter_id);
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.link', $case), [
+                'syllabus_chapter_id' => $chapter->id,
+            ])
+            ->assertRedirect(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->assertSessionHas('success');
+
+        $case->refresh();
+        $this->assertSame($chapter->id, $case->syllabus_chapter_id);
+        $this->assertSame($chapter->syllabusVersion->grade_level_id, $case->grade_level_id);
+        $this->assertSame('Class 7', $case->class_label);
+        $this->assertSame('Ch 7 · Finding The Unknown', $case->chapter_label);
+        $this->assertSame(9, MmwpCase::query()->whereNull('syllabus_chapter_id')->count());
+    }
+
     public function test_import_without_chapter_is_rejected(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);

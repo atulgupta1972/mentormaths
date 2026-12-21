@@ -44,6 +44,11 @@ const saveForm = useForm({
     json: '',
 });
 
+const linkForm = useForm({
+    syllabus_chapter_id: '',
+});
+const linkChapter = ref({});
+
 watch(() => [props.selectedBoardId, props.selectedGradeId, props.selectedChapterId], () => {
     boardId.value = props.selectedBoardId ? String(props.selectedBoardId) : '';
     gradeId.value = props.selectedGradeId ? String(props.selectedGradeId) : '';
@@ -56,6 +61,10 @@ const applyFilters = (next = {}) => {
         grade_level_id: next.grade_level_id !== undefined ? next.grade_level_id : gradeId.value,
         syllabus_chapter_id: next.syllabus_chapter_id !== undefined ? next.syllabus_chapter_id : chapterId.value,
     };
+
+    if (props.showUnlinked && next.unlinked !== false && !query.syllabus_chapter_id) {
+        query.unlinked = 1;
+    }
 
     router.get(route('admin.mmwp.index'), query, { preserveScroll: true });
 };
@@ -114,6 +123,15 @@ const saveCases = () => {
     saveForm.post(route('admin.mmwp.store'));
 };
 
+const saveUnlinkedCase = (item) => {
+    const selected = linkChapter.value[item.id] || chapterId.value;
+    if (!selected) {
+        return;
+    }
+    linkForm.syllabus_chapter_id = selected;
+    linkForm.post(route('admin.mmwp.link', item.id));
+};
+
 const openChapter = (id) => {
     if (!id) {
         return;
@@ -162,10 +180,10 @@ const grouped = computed(() => props.cases);
                 {{ page.props.flash.success }}
             </p>
             <p
-                v-if="page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total"
+                v-if="page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total || linkForm.errors.syllabus_chapter_id"
                 class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
             >
-                {{ page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total }}
+                {{ page.props.flash?.error || pageError || saveForm.errors.json || saveForm.errors.syllabus_chapter_id || promptForm.errors.syllabus_chapter_id || promptForm.errors.total || linkForm.errors.syllabus_chapter_id }}
             </p>
 
             <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
@@ -351,6 +369,9 @@ const grouped = computed(() => props.cases);
                         {{ showUnlinked ? 'Unlinked starter cases' : 'Bank' }} · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
                 </div>
+                <p v-if="showUnlinked" class="border-b border-slate-100 px-4 py-2 text-sm text-slate-600">
+                    These cases were first saved as Class 4 with no syllabus chapter. Choose the correct class above, then save each case to its chapter.
+                </p>
                 <p v-if="!grouped.length" class="px-4 py-4 text-sm text-slate-500">
                     No MMWP cases for this filter yet.
                 </p>
@@ -360,12 +381,32 @@ const grouped = computed(() => props.cases);
                         :key="item.id"
                         class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                     >
-                        <div>
+                        <div class="min-w-0 flex-1">
                             <p class="text-xs font-semibold uppercase tracking-wide text-teal-800">
                                 {{ item.class_label || 'All classes' }} · {{ item.chapter_label }} · {{ item.difficulty }}
                             </p>
                             <p class="font-semibold text-slate-900">{{ item.title }}</p>
                             <p class="text-sm text-slate-500">{{ item.parts_count }} blanks · {{ item.status }}</p>
+                            <div v-if="!item.syllabus_chapter_id" class="mt-2 flex flex-wrap items-center gap-2">
+                                <select
+                                    v-model="linkChapter[item.id]"
+                                    class="min-w-[16rem] rounded-md border-slate-300 text-sm"
+                                    :disabled="!chapters.length"
+                                >
+                                    <option value="">{{ chapters.length ? 'Choose chapter to save' : 'Choose a class first' }}</option>
+                                    <option v-for="chapterOption in chapters" :key="chapterOption.id" :value="String(chapterOption.id)">
+                                        {{ chapterOption.label }}
+                                    </option>
+                                </select>
+                                <button
+                                    type="button"
+                                    class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                                    :disabled="linkForm.processing || !(linkChapter[item.id] || chapterId)"
+                                    @click="saveUnlinkedCase(item)"
+                                >
+                                    Save to chapter
+                                </button>
+                            </div>
                         </div>
                         <Link
                             :href="item.play_url"
