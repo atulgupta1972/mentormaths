@@ -105,9 +105,8 @@ class StudentChapterSummaryService
             ->with([
                 'topic:id,name,syllabus_chapter_id',
                 'chapter:id,name,chapter_number',
-                'questions:id,type',
             ])
-            ->withCount('questions')
+            ->withCount($this->worksheetQuestionCounts())
             ->orderBy('set_number')
             ->get();
 
@@ -130,9 +129,8 @@ class StudentChapterSummaryService
                     ->with([
                         'topic:id,name,syllabus_chapter_id',
                         'chapter:id,name,chapter_number',
-                        'questions:id,type',
                     ])
-                    ->withCount('questions')
+                    ->withCount($this->worksheetQuestionCounts())
                     ->get(),
             );
         }
@@ -517,9 +515,8 @@ class StudentChapterSummaryService
                 'chapter:id,name,chapter_number,chapter_head_id,syllabus_version_id',
                 'chapter.syllabusVersion.gradeLevel:id,name',
                 'chapter.syllabusVersion.board:id,name,code',
-                'questions:id,type',
             ])
-            ->withCount('questions')
+            ->withCount($this->worksheetQuestionCounts())
             ->get();
 
         if ($orphanWorksheets->isEmpty()) {
@@ -1030,8 +1027,25 @@ class StudentChapterSummaryService
         return 'practice';
     }
 
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function worksheetQuestionCounts(): array
+    {
+        return [
+            'questions',
+            'questions as fill_in_blank_questions_count' => fn ($query) => $query->where('type', Question::TYPE_FILL_IN_BLANK),
+        ];
+    }
+
     private function isFillInBlankSet(Worksheet $worksheet): bool
     {
+        if ($worksheet->questions_count !== null && $worksheet->fill_in_blank_questions_count !== null) {
+            $total = (int) $worksheet->questions_count;
+
+            return $total > 0 && (int) $worksheet->fill_in_blank_questions_count === $total;
+        }
+
         $questions = $worksheet->relationLoaded('questions')
             ? $worksheet->questions
             : $worksheet->questions()->get(['id', 'type']);

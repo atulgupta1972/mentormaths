@@ -312,9 +312,29 @@ PROMPT;
             return;
         }
 
+        $chapterIdsWithCases = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->whereIn('syllabus_chapter_id', $chapterIds)
+            ->distinct()
+            ->pluck('syllabus_chapter_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $chapterIdsWithWorksheets = Worksheet::query()
+            ->where('scope', PracticeSetScope::CHAPTER)
+            ->where('notes', self::WORKSHEET_NOTES)
+            ->whereIn('syllabus_chapter_id', $chapterIds)
+            ->pluck('syllabus_chapter_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $syncIds = array_values(array_unique([...$chapterIdsWithCases, ...$chapterIdsWithWorksheets]));
+
+        if ($syncIds === []) {
+            return;
+        }
+
         $chapters = SyllabusChapter::query()
             ->with(['syllabusVersion.gradeLevel', 'topics'])
-            ->whereIn('id', $chapterIds)
+            ->whereIn('id', $syncIds)
             ->get();
 
         foreach ($chapters as $chapter) {
@@ -386,8 +406,6 @@ PROMPT;
             && (int) $worksheet->questions()->count() === $partCount
             && (optional($worksheet->updated_at)?->timestamp ?? 0) >= max($latestCaseTouch, $latestPartTouch)
         ) {
-            $this->assignChapterTest($worksheet);
-
             return $worksheet;
         }
 
@@ -495,22 +513,6 @@ PROMPT;
         }
 
         app(ClassCoverageService::class)->assignNewWorksheetDueToday($worksheet);
-
-        $assignments = SetAssignment::query()
-            ->with('enrollment')
-            ->where('worksheet_id', $worksheet->id)
-            ->whereNot('status', SetAssignment::STATUS_CANCELLED)
-            ->get();
-
-        foreach ($assignments as $assignment) {
-            if (! $assignment->enrollment || ! $worksheet->syllabus_chapter_id) {
-                continue;
-            }
-            app(StudyPlanMetricsCacheService::class)->refreshChapterMetrics(
-                $assignment->enrollment,
-                (int) $worksheet->syllabus_chapter_id,
-            );
-        }
     }
 
     private function topicForChapter(SyllabusChapter $chapter): SyllabusTopic

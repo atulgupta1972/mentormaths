@@ -332,6 +332,81 @@ class MmwpBankTest extends TestCase
                 ->where('sets.0.chapter_id', $chapter->id));
     }
 
+    public function test_opening_study_plan_does_not_rebuild_mmwp_assignments_for_every_student(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'School garden fence',
+                        'topic' => 'Simple equations',
+                        'difficulty' => 'Easy',
+                        'stem' => 'A school garden fence uses x posts and 4 extra posts, 19 posts in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation in x.',
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'number',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4 from both sides.',
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+
+        foreach (['Student A', 'Student B'] as $name) {
+            $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+            $student = Student::query()->create([
+                'user_id' => $user->id,
+                'name' => $name,
+                'parent1_name' => 'Parent',
+                'parent1_mobile' => '9876543210',
+                'school_name' => 'School',
+            ]);
+            $enrollment = StudentEnrollment::query()->create([
+                'student_id' => $student->id,
+                'academic_year_id' => $year->id,
+                'board_id' => $board->id,
+                'grade_level_id' => $grade->id,
+                'school_name' => 'School',
+                'status' => StudentEnrollment::STATUS_ACTIVE,
+            ]);
+            app(\App\Services\ClassCoverageService::class)->markUnderStudy($enrollment, $chapter);
+        }
+
+        $worksheet = \App\Models\Worksheet::query()
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('notes', 'mmwp')
+            ->firstOrFail();
+        $before = \App\Models\SetAssignment::query()->where('worksheet_id', $worksheet->id)->count();
+
+        $this->actingAs($admin)
+            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->get(route('admin.school-study-plan.index', ['student_id' => Student::query()->where('name', 'Student A')->value('id')]))
+            ->assertOk();
+
+        $this->assertSame($before, \App\Models\SetAssignment::query()->where('worksheet_id', $worksheet->id)->count());
+        $this->assertSame(2, $before);
+    }
+
     public function test_dashboard_lists_done_and_pending_chapters_for_board_and_class(): void
     {
         $this->withoutVite();
