@@ -13,6 +13,7 @@ use App\Services\ExamPlanService;
 use App\Services\StudentMentorService;
 use App\Services\StudyPlanReminderEmailService;
 use App\Services\StudyPlanWhatsAppReportService;
+use App\Support\Utf8;
 use App\Support\WhatsApp\WhatsAppSender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -45,20 +46,27 @@ class SchoolStudyPlanController extends Controller
             $this->mentorService->assertCanAccessStudent($user, $studentId);
         }
 
-        $breakdown = $gradeLevel
-            ? $this->reminderEmails->classBreakdown($gradeLevel, $activeYear, $allowedStudentIds)
-            : [
-                'students' => [],
-                'with_plan' => [],
-                'without_plan' => [],
-                'summary' => [
-                    'total' => 0,
-                    'with_plan' => 0,
-                    'without_plan' => 0,
-                    'without_plan_with_email' => 0,
-                    'without_plan_no_email' => 0,
-                ],
-            ];
+        $emptyBreakdown = [
+            'students' => [],
+            'with_plan' => [],
+            'without_plan' => [],
+            'summary' => [
+                'total' => 0,
+                'with_plan' => 0,
+                'without_plan' => 0,
+                'without_plan_with_email' => 0,
+                'without_plan_no_email' => 0,
+            ],
+        ];
+
+        try {
+            $breakdown = $gradeLevel
+                ? $this->reminderEmails->classBreakdown($gradeLevel, $activeYear, $allowedStudentIds)
+                : $emptyBreakdown;
+        } catch (\Throwable $e) {
+            report($e);
+            $breakdown = $emptyBreakdown;
+        }
 
         $students = collect($breakdown['students']);
 
@@ -105,7 +113,7 @@ class SchoolStudyPlanController extends Controller
             }
         }
 
-        return Inertia::render('Admin/SchoolStudyPlan/Index', [
+        return Inertia::render('Admin/SchoolStudyPlan/Index', Utf8::scrub([
             'gradeLevel' => $gradeLevel?->only(['id', 'name']),
             'students' => $students,
             'withPlanStudents' => $breakdown['with_plan'],
@@ -121,7 +129,7 @@ class SchoolStudyPlanController extends Controller
             'upcomingExams' => $upcomingExams,
             'syllabusChapters' => $syllabusChapters,
             'examTypeOptions' => $this->examPlanService->examTypeOptions(),
-        ]);
+        ]));
     }
 
     public function sendReminders(Request $request): RedirectResponse

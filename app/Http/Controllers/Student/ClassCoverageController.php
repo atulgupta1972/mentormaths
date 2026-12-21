@@ -9,6 +9,7 @@ use App\Services\ChapterTermMapGate;
 use App\Services\ClassCoverageService;
 use App\Services\ExamPlanService;
 use App\Services\SetAssignmentService;
+use App\Support\Utf8;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -46,7 +47,7 @@ class ClassCoverageController extends Controller
             $classCoverage['load_error'] = $classCoverage['load_error'] ?: 'Could not load every study-plan detail.';
         }
 
-        return Inertia::render('Student/SchoolStudyPlan', [
+        return Inertia::render('Student/SchoolStudyPlan', Utf8::scrub([
             'classCoverage' => $classCoverage,
             'upcomingExams' => $examPlans['upcoming'],
             'chapterTermMapGate' => $chapterTermMapGate,
@@ -54,7 +55,7 @@ class ClassCoverageController extends Controller
                 'grade_name' => $enrollment?->gradeLevel?->name,
                 'board_name' => $enrollment?->board?->name,
             ],
-        ]);
+        ]));
     }
 
     public function update(Request $request, SyllabusChapter $syllabusChapter): RedirectResponse

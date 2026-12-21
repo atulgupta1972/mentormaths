@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Worksheet;
 use App\Support\PracticeSetScope;
 use App\Support\SyllabusChapterMatch;
+use App\Support\Utf8;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -43,11 +44,11 @@ class ClassCoverageService
         $emptyColumns = $this->defaultAvailabilityColumns();
 
         if (! $enrollment) {
-            return self::emptyPayload($emptyColumns);
+            return Utf8::scrub(self::emptyPayload($emptyColumns));
         }
 
         try {
-            return $this->assembleForEnrollment($enrollment, $withLiveSummary);
+            return Utf8::scrub($this->assembleForEnrollment($enrollment, $withLiveSummary));
         } catch (Throwable $e) {
             Log::error('Class coverage failed to load.', [
                 'enrollment_id' => $enrollment->id,
@@ -55,7 +56,7 @@ class ClassCoverageService
             ]);
 
             try {
-                return $this->fallbackForEnrollment($enrollment, $e->getMessage());
+                return Utf8::scrub($this->fallbackForEnrollment($enrollment, $e->getMessage()));
             } catch (Throwable $fallbackError) {
                 Log::error('Class coverage fallback failed.', [
                     'enrollment_id' => $enrollment->id,
@@ -65,7 +66,7 @@ class ClassCoverageService
                 $payload = self::emptyPayload($emptyColumns);
                 $payload['load_error'] = $e->getMessage();
 
-                return $payload;
+                return Utf8::scrub($payload);
             }
         }
     }

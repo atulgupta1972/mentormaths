@@ -21,6 +21,7 @@ use App\Support\PracticeSetScope;
 use App\Support\PracticeSetTier;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -116,6 +117,30 @@ class SchoolStudyPlanTest extends TestCase
             'student_enrollment_id' => $enrollmentId,
             'syllabus_chapter_id' => $chapters[1]->id,
         ]);
+    }
+
+    public function test_study_plan_opens_when_chapter_name_is_not_utf8(): void
+    {
+        [$admin, $student, $grade, $chapters] = $this->seedAdminAndStudent();
+
+        DB::table('syllabus_chapters')
+            ->where('id', $chapters[0]->id)
+            ->update(['name' => "Integers \x96"]);
+
+        $this->actingAs($admin)
+            ->withSession(['admin_grade_level_id' => $grade->id])
+            ->get(route('admin.school-study-plan.index'))
+            ->assertOk();
+
+        $this->actingAs($admin)
+            ->withSession(['admin_grade_level_id' => $grade->id])
+            ->get(route('admin.school-study-plan.index', ['student_id' => $student->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/SchoolStudyPlan/Index')
+                ->where('selectedStudent.id', $student->id)
+                ->has('classCoverage.chapters', 3)
+                ->where('classCoverage.load_error', null));
     }
 
     public function test_marking_under_study_opens_chapter_sets_without_due_date(): void
