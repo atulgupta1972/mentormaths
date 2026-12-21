@@ -1,0 +1,409 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\GradeLevel;
+use App\Models\MmwpCase;
+use App\Models\MmwpPart;
+use App\Models\StudentEnrollment;
+use App\Models\StudentMmwpProgress;
+use App\Models\SyllabusChapter;
+use App\Models\User;
+use App\Support\AnswerValidationService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+
+class MmwpService
+{
+    public function __construct(private AnswerValidationService $answers) {}
+
+    /**
+     * @param  array{total?: int, focus?: string, class_label?: string, chapter_label?: string}  $options
+     */
+    public function cursorPrompt(?SyllabusChapter $chapter, array $options = []): string
+    {
+        $total = max(1, min(12, (int) ($options['total'] ?? 5)));
+        $focus = trim((string) ($options['focus'] ?? ''));
+        $chapter?->loadMissing(['topics', 'syllabusVersion.board', 'syllabusVersion.gradeLevel', 'syllabusVersion.academicYear']);
+
+        $version = $chapter?->syllabusVersion;
+        $classLabel = trim((string) ($options['class_label'] ?? $version?->gradeLevel?->name ?? 'Class'));
+        $chapterLabel = trim((string) ($options['chapter_label'] ?? ($chapter
+            ? 'Ch '.$chapter->chapter_number.' '.$chapter->name
+            : 'Chapter')));
+
+        $topics = $chapter?->topics?->pluck('name')->filter()->values()->all() ?? [];
+        $topicLine = $topics !== []
+            ? '- Prefer these chapter topics when tagging: '.implode('; ', $topics)
+            : '- Tag each case with a short topic from the chapter';
+        $focusLine = $focus !== '' ? "\n- Extra focus from the teacher: {$focus}" : '';
+
+        return <<<PROMPT
+You are writing MentorMaths Word Problems (MMWP) — school-exam case studies, not one-line drills.
+
+Schools now set 4-mark case questions: one real-life stem, then sub-parts (i), (ii), (iii) with OR choices. Teachers already generate such papers with AI. MentorMaths converts that pattern into fill-in-the-blank practice that stays on ONE screen.
+
+Return ONLY valid JSON (no markdown fences).
+
+Context:
+- Product: MentorMaths MMWP
+- Class: {$classLabel}
+- Chapter: {$chapterLabel}
+- Create exactly {$total} MMWP cases
+- Each case is one word-problem situation with 3 or 4 fill-in-the-blank parts
+{$topicLine}{$focusLine}
+
+CASE RULES:
+- Stem is a short real-life paragraph (shop, school, travel, farm, festival, sports, kitchen, bank). No diagram required.
+- After the stem, write "Based on the above information:" then parts (i), (ii), (iii). Part (iii) may be one blank, not an OR pair.
+- Every part MUST contain exactly one blank shown as ____
+- The student fills the blank; they do not write a paragraph.
+- Convert "give reason" into a fill-blank such as "105 sheep is ____ (Yes/No)" or "The concept is ____".
+- Convert expressions into fill-blanks: "The cost expression is ____".
+- Use class-appropriate numbers. Class 4–5: whole numbers. Class 6–8: integers, fractions, or simple expressions in x.
+- Mix difficulty: at least one Easy, two Medium, and two Hard when total is 5.
+- Numbers must be consistent. Recalculate every answer.
+- Do not copy a published school paper word-for-word. Make a fresh situation.
+
+ANSWER RULES:
+- answer_format is integer, decimal, fraction, or text
+- correct_answer is the bare answer only: "30", "7.5", "2/3", "Yes", "No", "LCM", "75x+375"
+- For expressions, omit spaces in correct_answer
+- method_hint is theory only — no final answer
+- explanation shows working and ends with the same value as correct_answer
+- marks: 1 for (i)/(ii), 2 for (iii) when the working is longer
+
+JSON format:
+{
+  "cases": [
+    {
+      "title": "Short case title",
+      "topic": "Chapter topic",
+      "difficulty": "Medium",
+      "stem": "A real-life paragraph with the given data.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The smallest number is ____.",
+          "answer_format": "integer",
+          "correct_answer": "30",
+          "method_hint": "Find the LCM of the group sizes.",
+          "explanation": "LCM of 2, 3 and 5 is 30.",
+          "marks": 1
+        }
+      ]
+    }
+  ]
+}
+PROMPT;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function parseImport(string $raw): array
+    {
+        $json = trim($raw);
+        if (preg_match('/^```(?:json)?\s*([\s\S]*?)```\s*$/i', $json, $match) === 1) {
+            $json = trim($match[1]);
+        }
+
+        $data = json_decode($json, true);
+        if (! is_array($data)) {
+            if (preg_match('/\{\s*"cases"\s*:\s*\[[\s\S]*\]\s*\}/', $json, $match) === 1) {
+                $data = json_decode($match[0], true);
+            }
+        }
+        if (! is_array($data) || ! is_array($data['cases'] ?? null) || $data['cases'] === []) {
+            throw new InvalidArgumentException('Paste MMWP JSON with a "cases" array.');
+        }
+
+        $cases = [];
+        foreach (array_values($data['cases']) as $index => $case) {
+            if (! is_array($case)) {
+                throw new InvalidArgumentException('Case '.($index + 1).' is not an object.');
+            }
+            $title = trim((string) ($case['title'] ?? ''));
+            $stem = trim((string) ($case['stem'] ?? ''));
+            $parts = is_array($case['parts'] ?? null) ? $case['parts'] : [];
+            if ($title === '' || $stem === '') {
+                throw new InvalidArgumentException('Case '.($index + 1).' needs a title and a stem.');
+            }
+            if (count($parts) < 2) {
+                throw new InvalidArgumentException('Case '.($index + 1).' needs at least 2 fill-blank parts.');
+            }
+
+            $cleanParts = [];
+            foreach (array_values($parts) as $partIndex => $part) {
+                if (! is_array($part)) {
+                    throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' is invalid.');
+                }
+                $question = trim((string) ($part['question'] ?? $part['question_text'] ?? ''));
+                $answer = trim((string) ($part['correct_answer'] ?? $part['answer'] ?? ''));
+                $format = strtolower(trim((string) ($part['answer_format'] ?? 'integer')));
+                if ($question === '' || $answer === '') {
+                    throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' needs a question and answer.');
+                }
+                if (! str_contains($question, '____')) {
+                    throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' must include ____.');
+                }
+                if (! in_array($format, ['integer', 'decimal', 'fraction', 'text'], true)) {
+                    throw new InvalidArgumentException('Case '.($index + 1).' part '.($partIndex + 1).' has an unknown answer_format.');
+                }
+                $cleanParts[] = [
+                    'part_label' => trim((string) ($part['label'] ?? $part['part_label'] ?? '('.($partIndex + 1).')')),
+                    'question_text' => $question,
+                    'answer_format' => $format,
+                    'correct_answer' => $answer,
+                    'decimal_places' => isset($part['decimal_places']) ? (int) $part['decimal_places'] : null,
+                    'method_hint' => trim((string) ($part['method_hint'] ?? '')),
+                    'explanation' => trim((string) ($part['explanation'] ?? '')),
+                    'marks' => max(1, (int) ($part['marks'] ?? 1)),
+                ];
+            }
+
+            $cases[] = [
+                'title' => $title,
+                'topic' => trim((string) ($case['topic'] ?? '')),
+                'difficulty' => trim((string) ($case['difficulty'] ?? 'Medium')) ?: 'Medium',
+                'stem' => $stem,
+                'parts' => $cleanParts,
+            ];
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $cases
+     * @return list<MmwpCase>
+     */
+    public function saveCases(array $cases, ?SyllabusChapter $chapter, ?int $userId): array
+    {
+        $chapter?->loadMissing('syllabusVersion.gradeLevel');
+        $saved = [];
+        $sort = (int) MmwpCase::query()->max('sort_order');
+
+        foreach ($cases as $case) {
+            $sort++;
+            $slug = $this->uniqueSlug($case['title']);
+            $row = MmwpCase::query()->create([
+                'slug' => $slug,
+                'grade_level_id' => $chapter?->syllabusVersion?->grade_level_id,
+                'syllabus_chapter_id' => $chapter?->id,
+                'class_label' => $chapter?->syllabusVersion?->gradeLevel?->name,
+                'chapter_label' => $chapter
+                    ? 'Ch '.$chapter->chapter_number.' · '.$chapter->name
+                    : ($case['topic'] ?: 'Word problems'),
+                'topic' => $case['topic'] ?: null,
+                'title' => $case['title'],
+                'stem' => $case['stem'],
+                'difficulty' => $case['difficulty'],
+                'status' => MmwpCase::STATUS_PUBLISHED,
+                'sort_order' => $sort,
+                'created_by' => $userId,
+            ]);
+
+            foreach ($case['parts'] as $partIndex => $part) {
+                $row->parts()->create([
+                    ...$part,
+                    'sort_order' => $partIndex + 1,
+                ]);
+            }
+
+            $saved[] = $row->load('parts');
+        }
+
+        return $saved;
+    }
+
+    /**
+     * @return Collection<int, MmwpCase>
+     */
+    public function catalogFor(?User $user): Collection
+    {
+        $query = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->withCount('parts')
+            ->orderBy('sort_order')
+            ->orderBy('id');
+
+        if ($user?->isStudent()) {
+            $gradeId = $this->studentGradeId($user);
+            $query->where(function ($inner) use ($gradeId) {
+                $inner->whereNull('grade_level_id');
+                if ($gradeId) {
+                    $inner->orWhere('grade_level_id', $gradeId);
+                }
+            });
+        }
+
+        return $query->get();
+    }
+
+    public function studentCanOpen(User $user, MmwpCase $case): bool
+    {
+        if (! $case->isPublished()) {
+            return false;
+        }
+        if (! $user->isStudent()) {
+            return true;
+        }
+        if ($case->grade_level_id === null) {
+            return true;
+        }
+
+        return $this->studentGradeId($user) === (int) $case->grade_level_id;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function playPayload(MmwpCase $case, ?User $user = null): array
+    {
+        $case->loadMissing('parts');
+        $progress = $user
+            ? StudentMmwpProgress::query()
+                ->where('user_id', $user->id)
+                ->where('mmwp_case_id', $case->id)
+                ->first()
+            : null;
+
+        return [
+            'case' => [
+                'id' => $case->id,
+                'slug' => $case->slug,
+                'title' => $case->title,
+                'topic' => $case->topic,
+                'stem' => $case->stem,
+                'difficulty' => $case->difficulty,
+                'class_label' => $case->class_label,
+                'chapter_label' => $case->chapter_label,
+                'parts' => $case->parts->map(fn (MmwpPart $part) => [
+                    'id' => $part->id,
+                    'label' => $part->part_label,
+                    'question' => $part->question_text,
+                    'answer_format' => $part->answer_format,
+                    'marks' => $part->marks,
+                    'method_hint' => $part->method_hint,
+                ])->values()->all(),
+            ],
+            'progress' => [
+                'answers' => $progress?->answers ?? [],
+                'part_results' => $progress?->part_results ?? [],
+                'status' => $progress?->status ?? 'not_started',
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $answers
+     * @return array{ok: bool, all_ok: bool, part_results: array<string, bool>, messages: array<string, string>, explanations: array<string, string>}
+     */
+    public function checkCase(MmwpCase $case, array $answers, ?User $user = null, bool $reveal = false): array
+    {
+        $case->loadMissing('parts');
+        $partResults = [];
+        $messages = [];
+        $explanations = [];
+        $allOk = $case->parts->isNotEmpty();
+
+        foreach ($case->parts as $part) {
+            $key = (string) $part->id;
+            $got = trim((string) ($answers[$key] ?? $answers[$part->part_label] ?? ''));
+            $ok = $got !== '' && $this->partMatches($part, $got);
+            $partResults[$key] = $ok;
+            $messages[$key] = $ok ? 'Right.' : 'Try this part again.';
+            if ($reveal || $ok) {
+                $explanations[$key] = (string) ($part->explanation ?: '');
+            }
+            if (! $ok) {
+                $allOk = false;
+            }
+        }
+
+        if ($user && $user->isStudent()) {
+            StudentMmwpProgress::query()->updateOrCreate(
+                [
+                    'user_id' => $user->id,
+                    'mmwp_case_id' => $case->id,
+                ],
+                [
+                    'answers' => $answers,
+                    'part_results' => $partResults,
+                    'status' => $allOk ? 'completed' : 'in_progress',
+                    'completed_at' => $allOk ? now() : null,
+                ],
+            );
+        }
+
+        return [
+            'ok' => $allOk,
+            'all_ok' => $allOk,
+            'part_results' => $partResults,
+            'messages' => $messages,
+            'explanations' => $explanations,
+        ];
+    }
+
+    public function partMatches(MmwpPart $part, string $studentAnswer): bool
+    {
+        if ($this->answers->matchesFormattedAnswer(
+            $part->answer_format,
+            $part->correct_answer,
+            $part->decimal_places,
+            $studentAnswer,
+        )) {
+            return true;
+        }
+
+        return $this->normalizeLoose($part->correct_answer) === $this->normalizeLoose($studentAnswer);
+    }
+
+    private function normalizeLoose(string $value): string
+    {
+        $text = strtolower(trim($value));
+        $text = str_replace([' ', '×', '⋅'], ['', '*', '*'], $text);
+
+        return $text;
+    }
+
+    private function uniqueSlug(string $title): string
+    {
+        $base = Str::slug($title) ?: 'mmwp-case';
+        $slug = $base;
+        $n = 2;
+        while (MmwpCase::query()->where('slug', $slug)->exists()) {
+            $slug = $base.'-'.$n;
+            $n++;
+        }
+
+        return $slug;
+    }
+
+    private function studentGradeId(User $user): ?int
+    {
+        $year = \App\Models\AcademicYear::active();
+        if (! $year || ! $user->student) {
+            return null;
+        }
+
+        $enrollment = $user->student->enrollments()
+            ->where('academic_year_id', $year->id)
+            ->where('status', StudentEnrollment::STATUS_ACTIVE)
+            ->first();
+
+        return $enrollment?->grade_level_id ? (int) $enrollment->grade_level_id : null;
+    }
+
+    public function class4GradeId(): ?int
+    {
+        $grade = GradeLevel::query()
+            ->get(['id', 'name'])
+            ->first(fn ($row) => preg_match('/\b(?:class|grade)\s*4\b/i', (string) $row->name) === 1
+                || trim((string) $row->name) === '4');
+
+        return $grade?->id ? (int) $grade->id : null;
+    }
+}

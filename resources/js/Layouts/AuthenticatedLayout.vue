@@ -151,6 +151,7 @@ const contentGroup = computed(() => ({
         || route().current('admin.textbooks.*')
         || route().current('admin.concept-builder.*')
         || route().current('admin.mmm-cards.*')
+        || route().current('admin.mmwp.*')
         || route().current('admin.content-tasks.*')
         || route().current('admin.content-rate-cards.*')
         || route().current('admin.formula-bank.*')
@@ -181,6 +182,12 @@ const contentGroup = computed(() => ({
             href: route('admin.question-audit.index'),
             active: route().current('admin.question-audit.*'),
             show: isAdmin.value,
+        },
+        {
+            label: 'MMWP bank',
+            href: route().has('admin.mmwp.index') ? route('admin.mmwp.index') : '/admin/mmwp',
+            active: route().current('admin.mmwp.*'),
+            show: isAdmin.value && route().has('admin.mmwp.index'),
         },
         {
             label: 'Questions',
@@ -383,6 +390,12 @@ const learnGroup = computed(() => ({
             href: route().has('learn-methods.index') ? route('learn-methods.index') : '/learn-methods',
             active: route().current('learn-methods.*') || route().current('student.mmm-cards.*'),
             show: route().has('learn-methods.index'),
+        },
+        {
+            label: 'Word problems (MMWP)',
+            href: route().has('student.mmwp.catalog') ? route('student.mmwp.catalog') : '/mmwp',
+            active: route().current('student.mmwp.*'),
+            show: route().has('student.mmwp.catalog'),
         },
     ],
 }));

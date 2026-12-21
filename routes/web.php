@@ -39,7 +39,9 @@ use App\Http\Controllers\Admin\TeacherRegistrationRequestController as AdminTeac
 use App\Http\Controllers\Admin\ConceptBuilderController;
 use App\Http\Controllers\Admin\TextbookController;
 use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Admin\MmwpController as AdminMmwpController;
 use App\Http\Controllers\Admin\PackUploadController;
+use App\Http\Controllers\Student\MmwpController as StudentMmwpController;
 use App\Http\Controllers\Admin\MentorDirectoryController;
 use App\Http\Controllers\Admin\WhatsAppInboxController;
 use App\Http\Controllers\Admin\WhatsAppOutboxController;
@@ -115,6 +117,9 @@ Route::post('/teachers/register/profile/{token}', [TeacherRegistrationRequestCon
 Route::middleware(['auth', 'verified', 'parent.contact'])->group(function () {
     Route::get('/learn-methods', [\App\Http\Controllers\Student\MmmCardController::class, 'catalog'])
         ->name('learn-methods.index');
+    Route::get('/mmwp', [StudentMmwpController::class, 'catalog'])->name('student.mmwp.catalog');
+    Route::get('/mmwp/{mmwp}', [StudentMmwpController::class, 'show'])->name('student.mmwp.show');
+    Route::post('/mmwp/{mmwp}/check', [StudentMmwpController::class, 'check'])->name('student.mmwp.check');
     Route::get('/student/mmm-cards/{mmmCard}', [\App\Http\Controllers\Student\MmmCardController::class, 'show'])
         ->name('student.mmm-cards.show');
     Route::post('/student/mmm-cards/{mmmCard}/check', [\App\Http\Controllers\Student\MmmCardController::class, 'check'])
@@ -449,6 +454,12 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
 
     Route::get('/concept-builder', [ConceptBuilderController::class, 'index'])->name('concept-builder.index');
     Route::post('/concept-builder', [ConceptBuilderController::class, 'store'])->name('concept-builder.store');
+
+    Route::get('/mmwp', [AdminMmwpController::class, 'index'])->name('mmwp.index');
+    Route::post('/mmwp/prompt', [AdminMmwpController::class, 'prompt'])->name('mmwp.prompt');
+    Route::post('/mmwp', [AdminMmwpController::class, 'store'])->name('mmwp.store');
+    Route::get('/mmwp/{mmwp}/play', [AdminMmwpController::class, 'play'])->name('mmwp.play');
+    Route::post('/mmwp/{mmwp}/check', [AdminMmwpController::class, 'check'])->name('mmwp.check');
 
     Route::get('/mmm-cards', [\App\Http\Controllers\Admin\MmmCardController::class, 'index'])->name('mmm-cards.index');
     Route::get('/mmm-cards/{mmmCard}', [\App\Http\Controllers\Admin\MmmCardController::class, 'show'])->name('mmm-cards.show');
