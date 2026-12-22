@@ -1753,7 +1753,7 @@ const startRevision = (item) => {
                                         Word problems · test
                                     </p>
                                     <p class="mt-0.5 text-[11px] text-slate-600">
-                                        One set of {{ chapter.mmwp_set.question_count }} blanks. One sum at a time — the next unlocks only after a correct answer.
+                                        One set of {{ chapter.mmwp_set.question_count }} blanks. One sum at a time. A wrong answer stays until it is correct, or tap Need help to skip.
                                     </p>
                                     <div class="mt-2">
                                         <CoverageSetItemCard

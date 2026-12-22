@@ -753,7 +753,7 @@ class MmwpBankTest extends TestCase
                 ->where('progress.current', 1)
                 ->where('progress.total', 2)
                 ->where('must_correct', true)
-                ->where('can_give_up', false)
+                ->where('can_give_up', true)
                 ->where('can_report_issue', false)
                 ->where('question.id', $firstId));
 
@@ -779,15 +779,6 @@ class MmwpBankTest extends TestCase
 
         $this->actingAs($user)
             ->from(route('student.attempts.show', $attempt))
-            ->post(route('student.attempts.guided.give-up', $attempt))
-            ->assertRedirect(route('student.attempts.show', $attempt))
-            ->assertSessionHas('error', 'Answer this sum correctly before moving on.');
-
-        $attempt->refresh();
-        $this->assertSame(0, (int) $attempt->current_question_index);
-
-        $this->actingAs($user)
-            ->from(route('student.attempts.show', $attempt))
             ->post(route('student.attempts.guided.answer', $attempt), [
                 'answer_text' => $firstAnswer,
             ])
@@ -802,7 +793,27 @@ class MmwpBankTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->component('Student/PracticeSets/GuidedAttempt')
                 ->where('progress.current', 2)
-                ->where('question.id', $secondId));
+                ->where('question.id', $secondId)
+                ->where('can_give_up', true));
+
+        $this->actingAs($user)
+            ->from(route('student.attempts.show', $attempt))
+            ->post(route('student.attempts.guided.answer', $attempt), [
+                'answer_text' => 'wrong-again',
+            ])
+            ->assertRedirect(route('student.attempts.show', $attempt));
+
+        $attempt->refresh();
+        $this->assertSame(1, (int) $attempt->current_question_index);
+
+        $this->actingAs($user)
+            ->from(route('student.attempts.show', $attempt))
+            ->post(route('student.attempts.guided.give-up', $attempt))
+            ->assertRedirect(route('student.attempts.result', $attempt));
+
+        $attempt->refresh();
+        $this->assertSame(SetAttempt::STATUS_SUBMITTED, $attempt->status);
+        $this->assertTrue((bool) $attempt->guidedQuestions()->where('question_id', $secondId)->value('gave_up'));
     }
 
     public function test_in_progress_word_problem_batch_attempt_opens_as_one_sum_test(): void

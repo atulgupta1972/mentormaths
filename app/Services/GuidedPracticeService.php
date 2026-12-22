@@ -433,7 +433,7 @@ class GuidedPracticeService
             ],
             'phase' => $current->phase,
             'show_explanation' => (bool) $current->used_early_hint,
-            'can_give_up' => $answerable && ! $mustCorrect,
+            'can_give_up' => $answerable,
             'can_report_issue' => $answerable && ! $mustCorrect,
             'can_show_hint' => in_array($current->phase, [
                 GuidedAttemptQuestion::PHASE_ANSWERING,
@@ -526,7 +526,7 @@ class GuidedPracticeService
             }
 
             if ($this->mustAnswerCorrectlyToAdvance($attempt) && in_array($feedback['type'] ?? '', ['retry', 'incorrect'], true)) {
-                $feedback['message'] = 'Not correct. Stay on this sum and submit again. The next sum opens only after a correct answer.';
+                $feedback['message'] = 'Not correct. Stay on this sum and submit again. If you cannot solve it, tap Need help to skip.';
             }
 
             $payload = $this->buildPayload($attempt->fresh([
@@ -589,12 +589,7 @@ class GuidedPracticeService
         }
 
         // Asking for teacher help must always work — even if a test attempt was locked.
-        $attempt->loadMissing(['guidedQuestions', 'assignment.practiceSet']);
-
-        if ($this->mustAnswerCorrectlyToAdvance($attempt)) {
-            throw new \InvalidArgumentException('Answer this sum correctly before moving on.');
-        }
-
+        $attempt->loadMissing(['guidedQuestions', 'assignment']);
         $current = $attempt->guidedQuestions->firstWhere('sort_order', $attempt->current_question_index);
 
         if (! $current || ! in_array($current->phase, [

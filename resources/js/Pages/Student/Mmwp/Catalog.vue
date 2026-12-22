@@ -18,7 +18,7 @@ defineProps({
 
         <div class="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
             <p class="text-sm text-slate-600">
-                Each chapter is one word-problem test. Open the chapter set to answer one sum at a time. A wrong answer stays on that sum until it is correct.
+                Each chapter is one word-problem test. Open the chapter set to answer one sum at a time. A wrong answer stays on that sum until it is correct. If you cannot solve it, tap Need help to skip.
             </p>
             <p v-if="chapter_id" class="text-sm font-semibold text-teal-900">
                 Showing the word-problem set for this chapter.

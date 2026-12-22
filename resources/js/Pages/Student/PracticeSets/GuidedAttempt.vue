@@ -185,7 +185,9 @@ const actionConfirmTitle = computed(() => {
 
 const actionConfirmBody = computed(() => {
     if (pendingActionConfirm.value === 'help') {
-        return 'This sum goes on your help list and you move to the next question.';
+        return isMustCorrect.value
+            ? 'This sum goes on your help list and you skip to the next sum.'
+            : 'This sum goes on your help list and you move to the next question.';
     }
 
     if (pendingActionConfirm.value === 'hint') {
@@ -317,7 +319,7 @@ watch(feedback, (value) => {
                         <span class="font-medium text-gray-700">
                             Question {{ progress.current }} of {{ progress.total }}
                         </span>
-                        <span class="text-gray-500">{{ isMustCorrect ? 'Answer this sum correctly to move to the next.' : 'First-try score counts; fixes after help are tracked separately.' }}</span>
+                        <span class="text-gray-500">{{ isMustCorrect ? 'Answer correctly to move on, or tap Need help to skip.' : 'First-try score counts; fixes after help are tracked separately.' }}</span>
                     </div>
                     <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-100">
                         <div
@@ -412,7 +414,7 @@ watch(feedback, (value) => {
                                 :disabled="giveUpForm.processing"
                                 @click="requestHelp"
                             >
-                                {{ giveUpForm.processing ? 'Sending…' : 'I need help' }}
+                                {{ giveUpForm.processing ? 'Sending…' : (isMustCorrect ? 'Need help' : 'I need help') }}
                             </button>
                             <ReportQuestionIssueButton
                                 v-if="can_report_issue"
