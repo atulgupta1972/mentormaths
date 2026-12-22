@@ -172,7 +172,11 @@ const showPoolContinuePrimary = () =>
                     </div>
 
                     <p class="mt-4 text-sm text-gray-600">
-                        <template v-if="assignment.is_guided">
+                        <template v-if="assignment.is_mmwp">
+                            Word-problem test: each sum appears on its own. Submit your answer.
+                            If it is wrong, stay on that sum until you get it right.
+                        </template>
+                        <template v-else-if="assignment.is_guided">
                             Guided practice: answer one question at a time. After two wrong tries you will see the method.
                             You can retry or give up for your teacher to explain later.
                         </template>

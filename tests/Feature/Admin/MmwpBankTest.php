@@ -6,7 +6,10 @@ use App\Models\AcademicYear;
 use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\MmwpCase;
+use App\Models\SetAssignment;
+use App\Models\SetAttempt;
 use App\Models\Student;
+use App\Models\StudentChapterCoverage;
 use App\Models\StudentEnrollment;
 use App\Models\Subject;
 use App\Models\SyllabusChapter;
@@ -635,6 +638,264 @@ class MmwpBankTest extends TestCase
         $this->assertSame(10, MmwpCase::query()->where('syllabus_chapter_id', $chapter->id)->count());
         $this->assertSame('Class 7', MmwpCase::query()->where('slug', 'shepherd-and-the-three-gates')->value('class_label'));
         $this->assertSame('Ch 7 · Finding The Unknown', MmwpCase::query()->where('slug', 'shepherd-and-the-three-gates')->value('chapter_label'));
+    }
+
+    public function test_student_word_problem_set_is_a_sequential_test_that_blocks_wrong_answers(): void
+    {
+        $this->withoutVite();
+        $this->withoutMiddleware([
+            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
+            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
+            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'School garden fence',
+                        'topic' => 'Simple equations',
+                        'difficulty' => 'Easy',
+                        'stem' => 'A school garden fence uses x posts and 4 extra posts, 19 posts in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation in x.',
+                                'explanation' => 'x extra 4 posts make 19, so x+4=19.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4 from both sides.',
+                                'explanation' => 'x = 19 - 4 = 15.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+        $student = Student::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Class 7 Student',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+        $enrollment = StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+        StudentChapterCoverage::query()->create([
+            'student_enrollment_id' => $enrollment->id,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => StudentChapterCoverage::STATUS_UNDER_STUDY,
+            'marked_under_study_at' => now(),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('student.mmwp.chapter', $chapter))
+            ->assertRedirect();
+
+        $assignment = SetAssignment::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->firstOrFail();
+
+        $this->actingAs($user)
+            ->get(route('student.assignments.show', $assignment))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/PracticeSets/Assignment')
+                ->where('assignment.is_mmwp', true)
+                ->where('assignment.is_guided', true)
+                ->where('assignment.practice_set.kind_label', 'Test'));
+
+        $this->actingAs($user)
+            ->post(route('student.assignments.start', $assignment))
+            ->assertRedirect();
+
+        $attempt = SetAttempt::query()
+            ->where('set_assignment_id', $assignment->id)
+            ->firstOrFail();
+        $this->assertTrue($attempt->isGuided());
+
+        $questions = $assignment->practiceSet->questions()->with('blankAnswer')->orderBy('worksheet_question.sort_order')->get();
+        $this->assertCount(2, $questions);
+        $firstId = $questions[0]->id;
+        $secondId = $questions[1]->id;
+        $firstAnswer = (string) $questions[0]->blankAnswer->correct_answer;
+
+        $this->actingAs($user)
+            ->get(route('student.attempts.show', $attempt))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/PracticeSets/GuidedAttempt')
+                ->where('finished', false)
+                ->where('progress.current', 1)
+                ->where('progress.total', 2)
+                ->where('must_correct', true)
+                ->where('can_give_up', false)
+                ->where('can_report_issue', false)
+                ->where('question.id', $firstId));
+
+        $this->actingAs($user)
+            ->from(route('student.attempts.show', $attempt))
+            ->post(route('student.attempts.guided.answer', $attempt), [
+                'answer_text' => 'wrong-answer',
+            ])
+            ->assertRedirect(route('student.attempts.show', $attempt));
+
+        $attempt->refresh();
+        $this->assertSame(0, (int) $attempt->current_question_index);
+        $this->assertSame(SetAttempt::STATUS_IN_PROGRESS, $attempt->status);
+
+        $this->actingAs($user)
+            ->get(route('student.attempts.show', $attempt))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/PracticeSets/GuidedAttempt')
+                ->where('progress.current', 1)
+                ->where('question.id', $firstId)
+                ->where('phase', 'retry'));
+
+        $this->actingAs($user)
+            ->from(route('student.attempts.show', $attempt))
+            ->post(route('student.attempts.guided.give-up', $attempt))
+            ->assertRedirect(route('student.attempts.show', $attempt))
+            ->assertSessionHas('error', 'Answer this sum correctly before moving on.');
+
+        $attempt->refresh();
+        $this->assertSame(0, (int) $attempt->current_question_index);
+
+        $this->actingAs($user)
+            ->from(route('student.attempts.show', $attempt))
+            ->post(route('student.attempts.guided.answer', $attempt), [
+                'answer_text' => $firstAnswer,
+            ])
+            ->assertRedirect(route('student.attempts.show', $attempt));
+
+        $attempt->refresh();
+        $this->assertSame(1, (int) $attempt->current_question_index);
+
+        $this->actingAs($user)
+            ->get(route('student.attempts.show', $attempt))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/PracticeSets/GuidedAttempt')
+                ->where('progress.current', 2)
+                ->where('question.id', $secondId));
+    }
+
+    public function test_in_progress_word_problem_batch_attempt_opens_as_one_sum_test(): void
+    {
+        $this->withoutVite();
+        $this->withoutMiddleware([
+            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
+            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
+            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'School garden fence',
+                        'topic' => 'Simple equations',
+                        'difficulty' => 'Easy',
+                        'stem' => 'A school garden fence uses x posts and 4 extra posts, 19 posts in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation in x.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4 from both sides.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+        $student = Student::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Class 7 Student',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+        $enrollment = StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('student.mmwp.chapter', $chapter))
+            ->assertRedirect();
+
+        $assignment = SetAssignment::query()
+            ->where('student_enrollment_id', $enrollment->id)
+            ->firstOrFail();
+
+        $attempt = SetAttempt::query()->create([
+            'set_assignment_id' => $assignment->id,
+            'attempt_number' => 1,
+            'mode' => SetAttempt::MODE_BATCH,
+            'started_at' => now(),
+            'status' => SetAttempt::STATUS_IN_PROGRESS,
+        ]);
+        $assignment->update(['status' => SetAssignment::STATUS_IN_PROGRESS]);
+
+        $this->actingAs($user)
+            ->get(route('student.attempts.show', $attempt))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/PracticeSets/GuidedAttempt')
+                ->where('progress.current', 1)
+                ->where('progress.total', 2)
+                ->where('must_correct', true));
+
+        $this->assertTrue($attempt->fresh()->isGuided());
     }
 
     public function test_import_without_chapter_is_rejected(): void

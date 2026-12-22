@@ -56,6 +56,7 @@ class PracticeSetController extends Controller
         $enrollment = $request->user()->student?->currentEnrollment();
         $enrollment?->loadMissing('gradeLevel:id,name,protect_test_attempts,protect_practice_attempts');
         $isTest = $practiceSet->isChapterScope();
+        $isMmwp = $practiceSet->isMmwp();
         $partial = $inProgress ? AssignmentProgress::partialProgress($assignment) : null;
 
         $poolScore = app(\App\Services\AssignmentPoolScore::class);
@@ -82,7 +83,8 @@ class PracticeSetController extends Controller
                 'notes' => $assignment->notes,
                 'target_date' => $assignment->due_date?->toDateString(),
                 'is_overdue' => $assignment->isOverdue(),
-                'is_guided' => ! $isTest,
+                'is_guided' => $isMmwp || ! $isTest,
+                'is_mmwp' => $isMmwp,
                 'is_revision' => $assignment->isRevision(),
                 'revision_number' => (int) $assignment->revision_number,
                 'latest_attempt_id' => $latestSubmitted?->id,
@@ -227,7 +229,10 @@ class PracticeSetController extends Controller
 
             return Inertia::render('Student/PracticeSets/GuidedAttempt', [
                 ...$payload,
-                'integrity' => AttemptIntegrity::payloadForAttempt($attempt, false),
+                'integrity' => AttemptIntegrity::payloadForAttempt(
+                    $attempt,
+                    (bool) $assignment->practiceSet?->isMmwp(),
+                ),
             ]);
         }
 

@@ -418,6 +418,12 @@ class GuidedPracticeService
         }
 
         $question = $current->question;
+        $mustCorrect = $this->mustAnswerCorrectlyToAdvance($attempt);
+        $answerable = in_array($current->phase, [
+            GuidedAttemptQuestion::PHASE_ANSWERING,
+            GuidedAttemptQuestion::PHASE_RETRY,
+            GuidedAttemptQuestion::PHASE_EXPLAINED,
+        ], true);
 
         return [
             'finished' => false,
@@ -427,26 +433,20 @@ class GuidedPracticeService
             ],
             'phase' => $current->phase,
             'show_explanation' => (bool) $current->used_early_hint,
-            'can_give_up' => in_array($current->phase, [
-                GuidedAttemptQuestion::PHASE_ANSWERING,
-                GuidedAttemptQuestion::PHASE_RETRY,
-                GuidedAttemptQuestion::PHASE_EXPLAINED,
-            ], true),
-            'can_report_issue' => in_array($current->phase, [
-                GuidedAttemptQuestion::PHASE_ANSWERING,
-                GuidedAttemptQuestion::PHASE_RETRY,
-                GuidedAttemptQuestion::PHASE_EXPLAINED,
-            ], true),
+            'can_give_up' => $answerable && ! $mustCorrect,
+            'can_report_issue' => $answerable && ! $mustCorrect,
             'can_show_hint' => in_array($current->phase, [
                 GuidedAttemptQuestion::PHASE_ANSWERING,
                 GuidedAttemptQuestion::PHASE_RETRY,
             ], true) && ! $current->used_early_hint,
+            'must_correct' => $mustCorrect,
             'feedback' => null,
             'question' => $this->formatQuestion($question, $attempt->current_question_index + 1, $current),
             'practice_set' => [
                 'set_code' => $attempt->assignment->practiceSet->set_code,
                 'set_number' => $attempt->assignment->practiceSet->set_number,
-                'kind_label' => 'Practice',
+                'kind_label' => $mustCorrect ? 'Word problems · test' : 'Practice',
+                'must_correct' => $mustCorrect,
             ],
             'attempt' => [
                 'id' => $attempt->id,
@@ -525,6 +525,10 @@ class GuidedPracticeService
                 $this->advanceOrFinalize($attempt);
             }
 
+            if ($this->mustAnswerCorrectlyToAdvance($attempt) && in_array($feedback['type'] ?? '', ['retry', 'incorrect'], true)) {
+                $feedback['message'] = 'Not correct. Stay on this sum and submit again. The next sum opens only after a correct answer.';
+            }
+
             $payload = $this->buildPayload($attempt->fresh([
                 'assignment.practiceSet',
                 'guidedQuestions.question.options',
@@ -585,7 +589,12 @@ class GuidedPracticeService
         }
 
         // Asking for teacher help must always work — even if a test attempt was locked.
-        $attempt->loadMissing(['guidedQuestions', 'assignment']);
+        $attempt->loadMissing(['guidedQuestions', 'assignment.practiceSet']);
+
+        if ($this->mustAnswerCorrectlyToAdvance($attempt)) {
+            throw new \InvalidArgumentException('Answer this sum correctly before moving on.');
+        }
+
         $current = $attempt->guidedQuestions->firstWhere('sort_order', $attempt->current_question_index);
 
         if (! $current || ! in_array($current->phase, [
@@ -623,7 +632,20 @@ class GuidedPracticeService
      */
     public function advanceAfterIssueReport(SetAttempt $attempt): void
     {
+        $attempt->loadMissing('assignment.practiceSet');
+
+        if ($this->mustAnswerCorrectlyToAdvance($attempt)) {
+            throw new \InvalidArgumentException('Answer this sum correctly before moving on.');
+        }
+
         $this->advanceOrFinalize($attempt);
+    }
+
+    public function mustAnswerCorrectlyToAdvance(SetAttempt $attempt): bool
+    {
+        $attempt->loadMissing('assignment.practiceSet');
+
+        return (bool) $attempt->assignment?->practiceSet?->isMmwp();
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Models\SetAssignment;
 use App\Models\SetAttempt;
 use App\Models\SetAttemptAnswer;
 use App\Models\StudentEnrollment;
+use App\Models\Worksheet;
 use App\Support\AssignmentMailer;
 use App\Support\AssignmentProgress;
 use App\Support\AttemptIntegrity;
@@ -56,7 +57,7 @@ class SetAttemptService
             $attempt = SetAttempt::create([
                 'set_assignment_id' => $assignment->id,
                 'attempt_number' => $nextNumber,
-                'mode' => $assignment->practiceSet->isChapterTest()
+                'mode' => $this->usesBatchChapterTest($assignment->practiceSet)
                     ? SetAttempt::MODE_BATCH
                     : SetAttempt::MODE_GUIDED,
                 'started_at' => now(),
@@ -285,7 +286,7 @@ class SetAttemptService
 
         $attempt->loadMissing('assignment.practiceSet');
 
-        if ($attempt->assignment->practiceSet->isChapterTest()) {
+        if ($this->usesBatchChapterTest($attempt->assignment->practiceSet)) {
             return;
         }
 
@@ -512,5 +513,12 @@ class SetAttemptService
         throw new \InvalidArgumentException(
             'Mark at least one chapter as Studied or Under study on your study plan before attempting this set.'
         );
+    }
+
+    private function usesBatchChapterTest(?Worksheet $practiceSet): bool
+    {
+        return $practiceSet !== null
+            && $practiceSet->isChapterTest()
+            && ! $practiceSet->isMmwp();
     }
 }

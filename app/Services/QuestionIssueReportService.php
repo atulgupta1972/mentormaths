@@ -42,7 +42,12 @@ class QuestionIssueReportService
         $attempt->loadMissing([
             'guidedQuestions.question',
             'assignment.enrollment.student',
+            'assignment.practiceSet',
         ]);
+
+        if ($guidedPractice->mustAnswerCorrectlyToAdvance($attempt)) {
+            throw new \InvalidArgumentException('Answer this sum correctly before moving on.');
+        }
 
         $current = $attempt->guidedQuestions->firstWhere('sort_order', $attempt->current_question_index);
 

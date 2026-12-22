@@ -25,6 +25,7 @@ const props = defineProps({
     can_show_hint: { type: Boolean, default: false },
     can_give_up: { type: Boolean, default: false },
     can_report_issue: { type: Boolean, default: false },
+    must_correct: { type: Boolean, default: false },
     question: { type: Object, default: null },
     practice_set: { type: Object, default: null },
     attempt: { type: Object, default: null },
@@ -94,6 +95,8 @@ const answerPlaceholder = computed(() => {
 
     return 'Enter your answer';
 });
+
+const isMustCorrect = computed(() => props.must_correct || props.practice_set?.must_correct === true);
 
 const setLabel = () => props.practice_set?.set_code || 'Practice';
 
@@ -267,7 +270,7 @@ watch(feedback, (value) => {
     <AuthenticatedLayout>
         <AttemptFullscreenGate
             v-if="needsFullscreenGate"
-            title="Enter fullscreen for guided practice"
+            :title="isMustCorrect ? 'Enter fullscreen for this word-problem test' : 'Enter fullscreen for guided practice'"
             message="Stay in fullscreen so only Mentor Maths is on screen. Do not switch tabs or open other apps — your teacher is informed of each leave."
             @ready="fullscreenReady = true"
             @lost="fullscreenReady = false"
@@ -282,7 +285,7 @@ watch(feedback, (value) => {
         <template #header>
             <div class="flex items-center justify-between gap-3">
                 <div>
-                    <p class="text-sm text-gray-500">Guided practice</p>
+                    <p class="text-sm text-gray-500">{{ isMustCorrect ? 'Word problem test' : 'Guided practice' }}</p>
                     <h2 class="font-mono text-xl font-semibold text-gray-800">{{ setLabel() }}</h2>
                     <AttemptProtectionBadge
                         v-if="protectionEnabled"
@@ -314,7 +317,7 @@ watch(feedback, (value) => {
                         <span class="font-medium text-gray-700">
                             Question {{ progress.current }} of {{ progress.total }}
                         </span>
-                        <span class="text-gray-500">First-try score counts; fixes after help are tracked separately.</span>
+                        <span class="text-gray-500">{{ isMustCorrect ? 'Answer this sum correctly to move to the next.' : 'First-try score counts; fixes after help are tracked separately.' }}</span>
                     </div>
                     <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-100">
                         <div
