@@ -2,6 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import QuestionBody from '@/Components/QuestionBody.vue';
 import McqOptionLine from '@/Components/McqOptionLine.vue';
+import MmwpCaseBoard from '@/Components/MmwpCaseBoard.vue';
 import TextInput from '@/Components/TextInput.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import SecondaryButton from '@/Components/SecondaryButton.vue';
@@ -26,6 +27,7 @@ const props = defineProps({
     can_give_up: { type: Boolean, default: false },
     can_report_issue: { type: Boolean, default: false },
     must_correct: { type: Boolean, default: false },
+    case_view: { type: Object, default: null },
     question: { type: Object, default: null },
     practice_set: { type: Object, default: null },
     attempt: { type: Object, default: null },
@@ -140,11 +142,16 @@ const submitAnswer = () => {
     });
 };
 
-const requestHelp = () => {
+/** Sub-question the hint / help confirm is for (word problems only). */
+const pendingQuestionId = ref(null);
+
+const requestHelp = (questionId = null) => {
+    pendingQuestionId.value = typeof questionId === 'number' ? questionId : null;
     pendingActionConfirm.value = 'help';
 };
 
-const requestHint = () => {
+const requestHint = (questionId = null) => {
+    pendingQuestionId.value = typeof questionId === 'number' ? questionId : null;
     pendingActionConfirm.value = 'hint';
 };
 
@@ -157,7 +164,7 @@ const confirmAction = () => {
     pendingActionConfirm.value = null;
 
     if (action === 'help') {
-        giveUpForm.post(route('student.attempts.guided.give-up', props.attempt.id), {
+        giveUpForm.transform(() => ({ question_id: pendingQuestionId.value })).post(route('student.attempts.guided.give-up', props.attempt.id), {
             preserveScroll: true,
         });
 
@@ -165,7 +172,7 @@ const confirmAction = () => {
     }
 
     if (action === 'hint') {
-        hintForm.post(route('student.attempts.guided.request-hint', props.attempt.id), {
+        hintForm.transform(() => ({ question_id: pendingQuestionId.value })).post(route('student.attempts.guided.request-hint', props.attempt.id), {
             preserveScroll: true,
         });
     }
@@ -186,7 +193,7 @@ const actionConfirmTitle = computed(() => {
 const actionConfirmBody = computed(() => {
     if (pendingActionConfirm.value === 'help') {
         return isMustCorrect.value
-            ? 'This sum goes on your help list and you skip to the next sum.'
+            ? 'This part goes on your help list and is skipped.'
             : 'This sum goes on your help list and you move to the next question.';
     }
 
@@ -314,7 +321,7 @@ watch(feedback, (value) => {
                     {{ page.props.flash.error }}
                 </div>
 
-                <div v-if="progress" class="rounded-lg bg-white p-4 shadow-sm">
+                <div v-if="progress && !case_view" class="rounded-lg bg-white p-4 shadow-sm">
                     <div class="flex items-center justify-between text-sm">
                         <span class="font-medium text-gray-700">
                             Question {{ progress.current }} of {{ progress.total }}
@@ -333,7 +340,17 @@ watch(feedback, (value) => {
                     <p>{{ feedback.message }}</p>
                 </div>
 
-                <div v-if="question" class="rounded-lg bg-white p-5 shadow-sm">
+                <MmwpCaseBoard
+                    v-if="case_view"
+                    :case-view="case_view"
+                    :attempt-id="attempt.id"
+                    :wrong-ids="feedback?.wrong_ids ?? []"
+                    :busy="giveUpForm.processing || hintForm.processing"
+                    @hint="requestHint"
+                    @help="requestHelp"
+                />
+
+                <div v-else-if="question" class="rounded-lg bg-white p-5 shadow-sm">
                     <p class="text-sm font-semibold text-indigo-600">Question {{ question.number }}</p>
 
                     <div class="mt-3">

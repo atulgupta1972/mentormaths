@@ -909,6 +909,117 @@ class MmwpBankTest extends TestCase
         $this->assertTrue($attempt->fresh()->isGuided());
     }
 
+    public function test_one_word_problem_shows_all_its_parts_and_is_submitted_together(): void
+    {
+        $this->withoutVite();
+        $this->withoutMiddleware([
+            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
+            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
+            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $case = fn (string $title, array $answers) => [
+            'title' => $title,
+            'topic' => 'Simple equations',
+            'difficulty' => 'Easy',
+            'stem' => $title.' story.',
+            'parts' => collect($answers)->map(fn ($answer, $index) => [
+                'label' => '('.($index + 1).')',
+                'question' => 'Part '.($index + 1).' is ____.',
+                'answer_format' => 'integer',
+                'correct_answer' => $answer,
+                'method_hint' => 'Think.',
+                'marks' => 1,
+            ])->all(),
+        ];
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode(['cases' => [
+                    $case('Fence', ['11', '12', '13']),
+                    $case('Garden', ['21', '22']),
+                ]]),
+            ])
+            ->assertRedirect();
+
+        $year = AcademicYear::query()->where('is_active', true)->firstOrFail();
+        $grade = GradeLevel::query()->where('name', 'Class 7')->firstOrFail();
+        $board = Board::query()->where('code', 'CBSE')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_STUDENT]);
+        $student = Student::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Class 7 Student',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+        $enrollment = StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+        StudentChapterCoverage::query()->create([
+            'student_enrollment_id' => $enrollment->id,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => StudentChapterCoverage::STATUS_UNDER_STUDY,
+            'marked_under_study_at' => now(),
+        ]);
+
+        $this->actingAs($user)->get(route('student.mmwp.chapter', $chapter))->assertRedirect();
+        $assignment = SetAssignment::query()->where('student_enrollment_id', $enrollment->id)->firstOrFail();
+        $this->actingAs($user)->post(route('student.assignments.start', $assignment))->assertRedirect();
+        $attempt = SetAttempt::query()->where('set_assignment_id', $assignment->id)->firstOrFail();
+
+        $ids = $assignment->practiceSet->questions()->pluck('questions.id')->all();
+        $show = route('student.attempts.show', $attempt);
+
+        $this->actingAs($user)->get($show)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('case_view.number', 1)
+            ->where('case_view.total', 2)
+            ->where('case_view.stem', 'Fence story.')
+            ->has('case_view.parts', 3));
+
+        // Parts 1 and 3 right, part 2 wrong: the same word problem stays on screen.
+        $this->actingAs($user)->from($show)
+            ->post(route('student.attempts.guided.case-answer', $attempt), [
+                'answers' => [$ids[0] => '11', $ids[1] => '99', $ids[2] => '13'],
+            ])
+            ->assertRedirect($show);
+
+        $this->actingAs($user)->get($show)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('case_view.number', 1)
+            ->where('case_view.parts.0.state', 'correct')
+            ->where('case_view.parts.1.state', 'open')
+            ->where('case_view.parts.1.tried_wrong', true)
+            ->where('case_view.parts.2.state', 'correct'));
+
+        // Need help on the stuck part moves to the next word problem.
+        $this->actingAs($user)->from($show)
+            ->post(route('student.attempts.guided.give-up', $attempt), ['question_id' => $ids[1]])
+            ->assertRedirect($show);
+
+        $this->actingAs($user)->get($show)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('case_view.number', 2)
+            ->has('case_view.parts', 2));
+
+        $this->actingAs($user)->from($show)
+            ->post(route('student.attempts.guided.case-answer', $attempt), ['answers' => [$ids[3] => '21', $ids[4] => '22']])
+            ->assertRedirect(route('student.attempts.result', $attempt));
+
+        $attempt->refresh();
+        $this->assertSame(SetAttempt::STATUS_SUBMITTED, $attempt->status);
+        $this->assertSame(4, (int) $attempt->first_try_correct_count);
+        $this->assertSame(1, (int) $attempt->given_up_count);
+        $this->assertSame(5, (int) $attempt->max_score);
+    }
+
     public function test_import_without_chapter_is_rejected(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);

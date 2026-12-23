@@ -173,9 +173,9 @@ const showPoolContinuePrimary = () =>
 
                     <p class="mt-4 text-sm text-gray-600">
                         <template v-if="assignment.is_mmwp">
-                            Word-problem test: each sum appears on its own. Submit your answer.
-                            If it is wrong, stay on that sum until you get it right.
-                            If you cannot solve it, tap Need help to skip to the next sum.
+                            Word-problem test: one word problem per screen with all its parts, as in the exam.
+                            Fill in the answers and submit. Wrong parts stay open until you get them right.
+                            If you cannot solve a part, tap Need help to skip it.
                         </template>
                         <template v-else-if="assignment.is_guided">
                             Guided practice: answer one question at a time. After two wrong tries you will see the method.

@@ -397,12 +397,38 @@ class PracticeSetController extends Controller
         return $this->guidedAttemptRedirect($attempt, $payload['feedback'] ?? null);
     }
 
+    public function guidedCaseAnswer(Request $request, SetAttempt $attempt): RedirectResponse
+    {
+        $assignment = $attempt->assignment;
+        $this->authorizeAssignment($request, $assignment);
+
+        $validated = $request->validate([
+            'answers' => ['required', 'array'],
+            'answers.*' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        try {
+            $feedback = $this->guidedPractice->submitCaseAnswers($attempt, $validated['answers']);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        if ($attempt->fresh()->status === SetAttempt::STATUS_SUBMITTED) {
+            return redirect()->route('student.attempts.result', $attempt);
+        }
+
+        return $this->guidedAttemptRedirect($attempt, $feedback);
+    }
+
     public function guidedGiveUp(Request $request, SetAttempt $attempt): RedirectResponse
     {
         $assignment = $attempt->assignment;
         $this->authorizeAssignment($request, $assignment);
 
         try {
+            if ($request->filled('question_id')) {
+                $this->guidedPractice->focusCaseQuestion($attempt, $request->integer('question_id'));
+            }
             $this->guidedPractice->giveUp($attempt);
         } catch (\InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
@@ -466,6 +492,9 @@ class PracticeSetController extends Controller
         $this->authorizeAssignment($request, $assignment);
 
         try {
+            if ($request->filled('question_id')) {
+                $this->guidedPractice->focusCaseQuestion($attempt, $request->integer('question_id'));
+            }
             $payload = $this->guidedPractice->requestEarlyHint($attempt);
         } catch (\InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());

@@ -64,6 +64,11 @@ class Question extends Model
             : null);
     }
 
+    public function mmwpPart(): BelongsTo
+    {
+        return $this->belongsTo(MmwpPart::class);
+    }
+
     public function topic(): BelongsTo
     {
         return $this->belongsTo(SyllabusTopic::class, 'syllabus_topic_id');

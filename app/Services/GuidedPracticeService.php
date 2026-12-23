@@ -440,6 +440,7 @@ class GuidedPracticeService
                 GuidedAttemptQuestion::PHASE_RETRY,
             ], true) && ! $current->used_early_hint,
             'must_correct' => $mustCorrect,
+            'case_view' => $mustCorrect ? $this->caseView($guidedRows, $current) : null,
             'feedback' => null,
             'question' => $this->formatQuestion($question, $attempt->current_question_index + 1, $current),
             'practice_set' => [
@@ -734,8 +735,184 @@ class GuidedPracticeService
         ];
     }
 
+    /**
+     * Grade every filled sub-question of the word problem on screen.
+     *
+     * @param  array<int|string, ?string>  $answers  keyed by question id
+     * @return array<string, mixed>
+     */
+    public function submitCaseAnswers(SetAttempt $attempt, array $answers): array
+    {
+        if ($attempt->status !== SetAttempt::STATUS_IN_PROGRESS || ! $attempt->isGuided()
+            || ! $this->mustAnswerCorrectlyToAdvance($attempt)) {
+            throw new \InvalidArgumentException('This word-problem test is not active.');
+        }
+
+        $this->assertNotIntegrityLocked($attempt);
+
+        $filled = $this->activeCaseRows($attempt)
+            ->filter(fn (GuidedAttemptQuestion $row) => ! $row->isFinished()
+                && trim((string) ($answers[$row->question_id] ?? '')) !== '');
+
+        if ($filled->isEmpty()) {
+            throw new \InvalidArgumentException('Enter at least one answer before submitting.');
+        }
+
+        return DB::transaction(function () use ($attempt, $filled, $answers) {
+            $wrongIds = [];
+
+            foreach ($filled as $row) {
+                $text = trim((string) $answers[$row->question_id]);
+                $isCorrect = $this->answerValidation->isCorrect($row->question, $text);
+
+                if ($row->phase === GuidedAttemptQuestion::PHASE_PENDING) {
+                    $row->update(['phase' => GuidedAttemptQuestion::PHASE_ANSWERING]);
+                }
+
+                match ($row->phase) {
+                    GuidedAttemptQuestion::PHASE_ANSWERING => $this->handleFirstTry($row, null, $text, $isCorrect),
+                    GuidedAttemptQuestion::PHASE_RETRY => $this->handleSecondTry($row, null, $text, $isCorrect),
+                    default => $this->handleAfterExplanation($row, null, $text, $isCorrect),
+                };
+
+                if ($isCorrect) {
+                    $this->correctionQueue->syncFromGuidedQuestion($row->fresh(), $attempt);
+                } else {
+                    $wrongIds[] = (int) $row->question_id;
+                }
+            }
+
+            $this->advanceOrFinalize($attempt);
+
+            return [
+                'type' => $wrongIds === [] ? 'correct' : 'retry',
+                'message' => $wrongIds === []
+                    ? 'Correct. Well done.'
+                    : 'Some answers are not correct. Try them again, or tap Need help on a part you cannot solve.',
+                'wrong_ids' => $wrongIds,
+            ];
+        });
+    }
+
+    /**
+     * Point the attempt at one sub-question of the word problem on screen (for hint / Need help).
+     */
+    public function focusCaseQuestion(SetAttempt $attempt, int $questionId): void
+    {
+        if (! $attempt->isGuided() || ! $this->mustAnswerCorrectlyToAdvance($attempt)) {
+            return;
+        }
+
+        $row = $this->activeCaseRows($attempt)->firstWhere('question_id', $questionId);
+
+        if (! $row || $row->isFinished()) {
+            throw new \InvalidArgumentException('That part is not open on this word problem.');
+        }
+
+        if ($row->phase === GuidedAttemptQuestion::PHASE_PENDING) {
+            $row->update(['phase' => GuidedAttemptQuestion::PHASE_ANSWERING]);
+        }
+
+        $attempt->update(['current_question_index' => $row->sort_order]);
+        $attempt->unsetRelation('guidedQuestions');
+    }
+
+    private function activeCaseRows(SetAttempt $attempt): \Illuminate\Support\Collection
+    {
+        $attempt->unsetRelation('guidedQuestions');
+        $attempt->load([
+            'guidedQuestions.question.blankAnswer',
+            'guidedQuestions.question.mmwpPart.mmwpCase',
+        ]);
+        $rows = $attempt->guidedQuestions->sortBy('sort_order')->values();
+        $current = $rows->firstWhere('sort_order', $attempt->current_question_index);
+
+        if (! $current) {
+            return collect();
+        }
+
+        $key = $this->caseKey($current);
+
+        return $rows->filter(fn (GuidedAttemptQuestion $row) => $this->caseKey($row) === $key)->values();
+    }
+
+    private function caseKey(GuidedAttemptQuestion $row): string
+    {
+        $caseId = $row->question?->mmwpPart?->mmwp_case_id;
+
+        return $caseId ? 'case-'.$caseId : 'question-'.$row->question_id;
+    }
+
+    /**
+     * One word problem with all of its sub-questions, as on an exam paper.
+     *
+     * @return array<string, mixed>
+     */
+    private function caseView(\Illuminate\Support\Collection $rows, GuidedAttemptQuestion $current): array
+    {
+        \Illuminate\Database\Eloquent\Collection::make($rows->all())
+            ->loadMissing(['question.blankAnswer', 'question.mmwpPart.mmwpCase']);
+
+        $groups = $rows->groupBy(fn (GuidedAttemptQuestion $row) => $this->caseKey($row));
+        $key = $this->caseKey($current);
+        $parts = $groups->get($key);
+        $case = $current->question?->mmwpPart?->mmwpCase;
+
+        return [
+            'key' => $key,
+            'number' => $groups->keys()->search($key) + 1,
+            'total' => $groups->count(),
+            'title' => $case?->title,
+            'stem' => $case?->stem ?? $current->question->question_text,
+            'diagram_url' => $parts->first()->question->diagram_url,
+            'parts' => $parts->map(function (GuidedAttemptQuestion $row) {
+                $question = $row->question;
+                $part = $question->mmwpPart;
+                $format = $question->blankAnswer?->answer_format;
+
+                return [
+                    'question_id' => $question->id,
+                    'label' => $part?->part_label,
+                    'text' => $part?->question_text ?? $question->question_text,
+                    'answer_format' => $format,
+                    'answer_format_label' => $this->answerValidation->formatLabel($format),
+                    'state' => match (true) {
+                        (bool) $row->gave_up => 'skipped',
+                        $row->isFinished() => 'correct',
+                        default => 'open',
+                    },
+                    'answer' => $row->isFinished() ? $row->final_answer_text : null,
+                    'tried_wrong' => ! $row->isFinished() && $row->wrong_before_explanation > 0,
+                    'can_show_hint' => ! $row->isFinished() && ! $row->used_early_hint,
+                    'method_hint' => $row->used_early_hint ? QuestionMethodHint::forStudent($question) : null,
+                    'hint_shown' => (bool) $row->used_early_hint,
+                ];
+            })->values()->all(),
+        ];
+    }
+
     private function advanceOrFinalize(SetAttempt $attempt): void
     {
+        if ($this->mustAnswerCorrectlyToAdvance($attempt)) {
+            // Sub-questions can be finished in any order, so go to the first one still open.
+            $attempt->unsetRelation('guidedQuestions');
+            $next = $attempt->guidedQuestions()->orderBy('sort_order')->get()
+                ->first(fn (GuidedAttemptQuestion $row) => ! $row->isFinished());
+
+            if (! $next) {
+                $this->finalize($attempt);
+
+                return;
+            }
+
+            if ($next->phase === GuidedAttemptQuestion::PHASE_PENDING) {
+                $next->update(['phase' => GuidedAttemptQuestion::PHASE_ANSWERING]);
+            }
+            $attempt->update(['current_question_index' => $next->sort_order]);
+
+            return;
+        }
+
         $attempt->loadMissing('guidedQuestions');
         $nextIndex = $attempt->current_question_index + 1;
         $next = $attempt->guidedQuestions->firstWhere('sort_order', $nextIndex);

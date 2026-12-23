@@ -709,6 +709,7 @@ Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.
     Route::get('/written-assignments/{assignment}/download', [StudentWrittenAssignmentController::class, 'download'])->name('written-assignments.download');
     Route::get('/attempts/{attempt}', [StudentPracticeSetController::class, 'showAttempt'])->name('attempts.show');
     Route::post('/attempts/{attempt}/guided/answer', [StudentPracticeSetController::class, 'guidedAnswer'])->name('attempts.guided.answer');
+    Route::post('/attempts/{attempt}/guided/case-answer', [StudentPracticeSetController::class, 'guidedCaseAnswer'])->name('attempts.guided.case-answer');
     Route::post('/attempts/{attempt}/guided/request-hint', [StudentPracticeSetController::class, 'guidedRequestHint'])->name('attempts.guided.request-hint');
     Route::post('/attempts/{attempt}/guided/give-up', [StudentPracticeSetController::class, 'guidedGiveUp'])->name('attempts.guided.give-up');
     Route::post('/attempts/{attempt}/guided/report-issue', [StudentPracticeSetController::class, 'guidedReportIssue'])->name('attempts.guided.report-issue');
