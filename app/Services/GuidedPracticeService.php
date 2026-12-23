@@ -74,7 +74,9 @@ class GuidedPracticeService
         $existingIds = $existing->pluck('question_id')->map(fn ($id) => (int) $id)->all();
         $missing = array_values(array_diff($expectedIds, $existingIds));
 
-        if ($missing === []) {
+        $movedOut = array_diff($existingIds, $expectedIds) !== [] && $this->mustAnswerCorrectlyToAdvance($attempt);
+
+        if ($missing === [] && ! $movedOut) {
             return;
         }
 

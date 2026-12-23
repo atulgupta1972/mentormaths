@@ -18,7 +18,7 @@ defineProps({
 
         <div class="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
             <p class="text-sm text-slate-600">
-                Each chapter is one word-problem test. Each screen shows one word problem with all its parts, as in the exam. A wrong part stays open until it is correct, or tap Need help to skip it.
+                A chapter can have several word-problem tests. Each screen shows one word problem with all its parts, as in the exam. A wrong part stays open until it is correct, or tap Need help to skip it.
             </p>
             <p v-if="chapter_id" class="text-sm font-semibold text-teal-900">
                 Showing the word-problem set for this chapter.
@@ -44,7 +44,7 @@ defineProps({
                 <ul class="divide-y divide-slate-100">
                     <li
                         v-for="item in sets"
-                        :key="item.chapter_id"
+                        :key="`${item.chapter_id}-${item.test_number}`"
                         class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                     >
                         <div class="min-w-0 flex-1">
@@ -53,7 +53,7 @@ defineProps({
                             </p>
                             <p class="mt-0.5 text-base font-semibold text-slate-900">{{ item.chapter_label }}</p>
                             <p class="mt-1 text-sm text-slate-600">
-                                One set · {{ item.case_count }} case{{ item.case_count === 1 ? '' : 's' }} · {{ item.blank_count }} blank{{ item.blank_count === 1 ? '' : 's' }}
+                                Test {{ item.test_number }} · {{ item.case_count }} case{{ item.case_count === 1 ? '' : 's' }} · {{ item.blank_count }} blank{{ item.blank_count === 1 ? '' : 's' }}
                                 <span v-if="item.set_code"> · {{ item.set_code }}</span>
                             </p>
                         </div>

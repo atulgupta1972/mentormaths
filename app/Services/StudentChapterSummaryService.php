@@ -720,7 +720,7 @@ class StudentChapterSummaryService
         $setNumber = $worksheet->set_number ?: 1;
         // Written homework: show clear sheet number (not a cryptic B1/W1 chip).
         $shortLabel = $worksheet->isMmwp()
-            ? 'MMWP'
+            ? trim('MMWP '.((int) $worksheet->mmwp_test_number > 1 ? $worksheet->mmwp_test_number : ''))
             : ($worksheet->isWritten()
                 ? 'Sheet '.$setNumber
                 : "{$prefix}{$setNumber}");

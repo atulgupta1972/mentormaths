@@ -157,7 +157,7 @@ class ClassCoverageService
 
             $rawItems = $summaryChapter['items'] ?? [];
             $formattedItems = $this->formatDetailItems($rawItems);
-            $mmwpSet = $this->pullMmwpSet($formattedItems);
+            $mmwpSets = $this->pullMmwpSets($formattedItems);
 
             return [
                 'id' => $chapter['id'],
@@ -177,7 +177,7 @@ class ClassCoverageService
                 'concept_learn' => $conceptLearnByChapter[(int) $chapter['id']] ?? null,
                 'mmm_cards' => $mmmByChapter[(int) $chapter['id']] ?? [],
                 'mmwp_cases' => $mmwpByChapter[(int) $chapter['id']] ?? [],
-                'mmwp_set' => $mmwpSet,
+                'mmwp_sets' => $mmwpSets,
                 'mmwp_catalog_url' => ($mmwpByChapter[(int) $chapter['id']] ?? []) !== []
                     ? (($learner?->isStudent() === true)
                         ? route('student.mmwp.catalog', ['chapter' => (int) $chapter['id']])
@@ -260,7 +260,7 @@ class ClassCoverageService
                 'concept_learn' => null,
                 'mmm_cards' => [],
                 'mmwp_cases' => [],
-                'mmwp_set' => null,
+                'mmwp_sets' => [],
                 'mmwp_catalog_url' => null,
             ];
         })->values()->all();
@@ -606,15 +606,15 @@ class ClassCoverageService
                 }
             }
 
-            if (is_array($chapter['mmwp_set'] ?? null)) {
-                $collected[] = $chapter['mmwp_set'];
+            foreach ($chapter['mmwp_sets'] ?? [] as $set) {
+                $collected[] = $set;
             }
 
             return $collected;
         }
 
         if (! is_array($itemsPayload)) {
-            return is_array($chapter['mmwp_set'] ?? null) ? [$chapter['mmwp_set']] : [];
+            return $chapter['mmwp_sets'] ?? [];
         }
 
         // Legacy flat groups: [{ items: [...] }, ...]
@@ -630,71 +630,57 @@ class ClassCoverageService
             }
         }
 
-        if (is_array($chapter['mmwp_set'] ?? null)) {
-            $collected[] = $chapter['mmwp_set'];
+        foreach ($chapter['mmwp_sets'] ?? [] as $set) {
+            $collected[] = $set;
         }
 
         return $collected;
     }
 
     /**
+     * Take the word-problem tests out of the normal lists so they show in their own block.
+     *
      * @param  array<string, mixed>  $items
-     * @return array<string, mixed>|null
+     * @return list<array<string, mixed>>
      */
-    private function pullMmwpSet(array &$items): ?array
+    private function pullMmwpSets(array &$items): array
     {
-        $found = null;
-
-        if (($items['layout'] ?? null) === 'tier_blocks') {
-            foreach ($items['blocks'] ?? [] as $blockIndex => $block) {
-                foreach ($block['rows'] ?? [] as $rowIndex => $row) {
-                    $kept = [];
-                    foreach ($row['items'] ?? [] as $item) {
-                        if (($item['is_mmwp'] ?? false) && $found === null) {
-                            $found = $item;
-                            continue;
-                        }
-                        if ($item['is_mmwp'] ?? false) {
-                            continue;
-                        }
-                        $kept[] = $item;
-                    }
-                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['items'] = $kept;
-
-                    $keptRevisions = [];
-                    foreach ($row['revision_items'] ?? [] as $item) {
-                        if (! ($item['is_mmwp'] ?? false)) {
-                            $keptRevisions[] = $item;
-                        }
-                    }
-                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['revision_items'] = $keptRevisions;
-                }
-                $items['blocks'][$blockIndex]['item_count'] = collect($items['blocks'][$blockIndex]['rows'] ?? [])
-                    ->sum(fn (array $row) => count($row['items'] ?? []) + count($row['revision_items'] ?? []));
-            }
-
-            return $found;
-        }
-
-        foreach ($items as $index => $group) {
-            if (! is_array($group)) {
-                continue;
-            }
+        $found = [];
+        $take = function (array $list) use (&$found): array {
             $kept = [];
-            foreach ($group['items'] ?? [] as $item) {
-                if (($item['is_mmwp'] ?? false) && $found === null) {
-                    $found = $item;
-                    continue;
-                }
+            foreach ($list as $item) {
                 if ($item['is_mmwp'] ?? false) {
+                    $found[$item['worksheet_id'] ?? count($found)] = $item;
+
                     continue;
                 }
                 $kept[] = $item;
             }
-            $items[$index]['items'] = $kept;
+
+            return $kept;
+        };
+
+        if (($items['layout'] ?? null) === 'tier_blocks') {
+            foreach ($items['blocks'] ?? [] as $blockIndex => $block) {
+                foreach ($block['rows'] ?? [] as $rowIndex => $row) {
+                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['items'] = $take($row['items'] ?? []);
+                    $items['blocks'][$blockIndex]['rows'][$rowIndex]['revision_items'] = array_values(array_filter(
+                        $row['revision_items'] ?? [],
+                        fn (array $item) => ! ($item['is_mmwp'] ?? false),
+                    ));
+                }
+                $items['blocks'][$blockIndex]['item_count'] = collect($items['blocks'][$blockIndex]['rows'] ?? [])
+                    ->sum(fn (array $row) => count($row['items'] ?? []) + count($row['revision_items'] ?? []));
+            }
+        } else {
+            foreach ($items as $index => $group) {
+                if (is_array($group)) {
+                    $items[$index]['items'] = $take($group['items'] ?? []);
+                }
+            }
         }
 
-        return $found;
+        return array_values(collect($found)->sortBy('set_number')->all());
     }
 
     /**

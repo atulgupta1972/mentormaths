@@ -34,12 +34,12 @@ class MmwpController extends Controller
         ]);
     }
 
-    public function chapter(SyllabusChapter $syllabusChapter): RedirectResponse
+    public function chapter(Request $request, SyllabusChapter $syllabusChapter): RedirectResponse
     {
         $user = auth()->user();
         abort_unless($user, 403);
 
-        return redirect()->to($this->mmwp->openChapterSet($user, $syllabusChapter));
+        return redirect()->to($this->mmwp->openChapterSet($user, $syllabusChapter, $request->integer('test') ?: null));
     }
 
     public function show(MmwpCase $mmwp): Response

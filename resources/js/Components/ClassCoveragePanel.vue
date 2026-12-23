@@ -1555,13 +1555,13 @@ const startRevision = (item) => {
                                 </div>
 
                                 <div
-                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter)) && !chapter.mmwp_set"
+                                    v-if="isTierDashboard(chapter) && !hasDashboardContent(chapterDashboard(chapter)) && !chapter.mmwp_sets?.length"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
                                 </div>
                                 <div
-                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length) && !chapter.mmwp_set"
+                                    v-else-if="!isTierDashboard(chapter) && !(chapter.items?.length) && !chapter.mmwp_sets?.length"
                                     class="text-[11px] text-slate-500"
                                 >
                                     No practice / test content listed for this chapter yet.
@@ -1746,18 +1746,18 @@ const startRevision = (item) => {
                                 </div>
 
                                 <div
-                                    v-if="chapter.mmwp_set"
+                                    v-if="chapter.mmwp_sets?.length"
                                     class="mt-4 rounded-xl border-2 border-teal-600 bg-white p-3 shadow-md ring-1 ring-teal-200"
                                 >
                                     <p class="text-[11px] font-extrabold uppercase tracking-wide text-teal-950">
                                         Word problems · test
                                     </p>
                                     <p class="mt-0.5 text-[11px] text-slate-600">
-                                        One set of {{ chapter.mmwp_set.question_count }} blanks. One word problem per screen with all its parts, as in the exam.
+                                        {{ chapter.mmwp_sets.length }} test{{ chapter.mmwp_sets.length === 1 ? '' : 's' }}. One word problem per screen with all its parts, as in the exam.
                                     </p>
-                                    <div class="mt-2">
+                                    <div v-for="set in chapter.mmwp_sets" :key="set.worksheet_id" class="mt-2">
                                         <CoverageSetItemCard
-                                            :item="shownItem(chapter.mmwp_set)"
+                                            :item="shownItem(set)"
                                             group-key="mmwp"
                                             :is-student-view="isStudentView"
                                             :can-staff-assign="canStaffAssign"

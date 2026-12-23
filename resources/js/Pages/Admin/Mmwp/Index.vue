@@ -21,6 +21,7 @@ const props = defineProps({
     focus: { type: String, default: '' },
     pageError: { type: String, default: null },
     oldJson: { type: String, default: '' },
+    tests: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -42,7 +43,23 @@ const promptForm = useForm({
 const saveForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
     json: '',
+    test_number: '',
 });
+
+const splitForm = useForm({
+    syllabus_chapter_id: '',
+    size: 5,
+});
+
+const nextTestNumber = computed(() => Math.max(0, ...props.tests.map((test) => test.number)) + 1);
+
+const splitTests = () => {
+    if (!window.confirm(`Regroup all word problems of this chapter into tests of ${splitForm.size}?`)) {
+        return;
+    }
+    splitForm.syllabus_chapter_id = chapterId.value;
+    splitForm.post(route('admin.mmwp.split'), { preserveScroll: true });
+};
 
 const linkForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
@@ -119,7 +136,12 @@ const saveCases = () => {
     }
     saveForm.syllabus_chapter_id = chapterId.value;
     saveForm.json = jsonInput.value;
-    saveForm.post(route('admin.mmwp.store'));
+    saveForm.post(route('admin.mmwp.store'), {
+        onSuccess: () => {
+            jsonInput.value = '';
+            saveForm.test_number = '';
+        },
+    });
 };
 
 const saveUnlinkedCases = () => {
@@ -355,9 +377,43 @@ const grouped = computed(() => props.cases);
                     class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
                     placeholder='{ "cases": [ ... ] }'
                 />
+                <div v-if="chapter" class="mt-3">
+                    <InputLabel value="Save into" />
+                    <select v-model="saveForm.test_number" class="mt-1 w-full rounded-md border-slate-300 text-sm sm:w-80">
+                        <option value="">New test (Test {{ nextTestNumber }})</option>
+                        <option v-for="test in tests" :key="test.number" :value="test.number">
+                            Add to Test {{ test.number }} ({{ test.cases_count }} cases)
+                        </option>
+                    </select>
+                </div>
                 <PrimaryButton class="mt-3" :disabled="saveForm.processing || !jsonInput.trim() || !chapterId" @click="saveCases">
                     Save cases to this chapter
                 </PrimaryButton>
+            </section>
+
+            <section v-if="chapter && tests.length" class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">Tests in this chapter · {{ tests.length }}</h3>
+                <ul class="mt-2 divide-y divide-slate-100">
+                    <li v-for="test in tests" :key="test.number" class="py-2 text-sm text-slate-700">
+                        <span class="font-semibold text-slate-900">Test {{ test.number }}</span>
+                        · {{ test.cases_count }} word problem{{ test.cases_count === 1 ? '' : 's' }}
+                        · {{ test.blank_count }} blanks
+                        <span v-if="test.set_code">· {{ test.set_code }}</span>
+                    </li>
+                </ul>
+                <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-700">
+                    <span>Split into tests of</span>
+                    <input v-model.number="splitForm.size" type="number" min="1" max="100" class="w-20 rounded-md border-slate-300 text-sm">
+                    <span>word problems</span>
+                    <button
+                        type="button"
+                        class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                        :disabled="splitForm.processing || !splitForm.size"
+                        @click="splitTests"
+                    >
+                        Split
+                    </button>
+                </div>
             </section>
 
             <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -405,7 +461,7 @@ const grouped = computed(() => props.cases);
                                 {{ item.class_label || 'All classes' }} · {{ item.chapter_label }} · {{ item.difficulty }}
                             </p>
                             <p class="font-semibold text-slate-900">{{ item.title }}</p>
-                            <p class="text-sm text-slate-500">{{ item.parts_count }} blanks · {{ item.status }}</p>
+                            <p class="text-sm text-slate-500"><span v-if="item.syllabus_chapter_id">Test {{ item.test_number }} · </span>{{ item.parts_count }} blanks · {{ item.status }}</p>
                         </div>
                         <Link
                             :href="item.play_url"

@@ -24,6 +24,7 @@ class MmwpCase extends Model
         'difficulty',
         'status',
         'sort_order',
+        'test_number',
         'created_by',
     ];
 
@@ -31,6 +32,7 @@ class MmwpCase extends Model
     {
         return [
             'sort_order' => 'integer',
+            'test_number' => 'integer',
         ];
     }
 

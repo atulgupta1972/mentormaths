@@ -215,14 +215,15 @@ PROMPT;
      * @param  list<array<string, mixed>>  $cases
      * @return list<MmwpCase>
      */
-    public function saveCases(array $cases, SyllabusChapter $chapter, ?int $userId): array
+    public function saveCases(array $cases, SyllabusChapter $chapter, ?int $userId, ?int $testNumber = null): array
     {
         $chapter->loadMissing('syllabusVersion.gradeLevel');
         if (! $chapter->syllabusVersion?->grade_level_id) {
             throw new InvalidArgumentException('Choose the class chapter before saving MMWP cases.');
         }
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($cases, $chapter, $userId) {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($cases, $chapter, $userId, $testNumber) {
+            $testNumber = $testNumber ?: $this->nextTestNumber($chapter);
             $saved = [];
             $sort = (int) MmwpCase::query()->max('sort_order');
 
@@ -241,6 +242,7 @@ PROMPT;
                     'difficulty' => $case['difficulty'],
                     'status' => MmwpCase::STATUS_PUBLISHED,
                     'sort_order' => $sort,
+                    'test_number' => $testNumber,
                     'created_by' => $userId,
                 ]);
 
@@ -255,7 +257,7 @@ PROMPT;
                 $saved[] = $row->load('parts');
             }
 
-            $this->syncChapterTest($chapter, $userId);
+            $this->syncChapterTests($chapter, $userId);
 
             return $saved;
         });
@@ -269,13 +271,14 @@ PROMPT;
         }
 
         $case->update([
+            'test_number' => (int) $case->syllabus_chapter_id === (int) $chapter->id ? $case->test_number : 1,
             'grade_level_id' => $chapter->syllabusVersion->grade_level_id,
             'syllabus_chapter_id' => $chapter->id,
             'class_label' => $chapter->syllabusVersion->gradeLevel?->name,
             'chapter_label' => $this->chapterLabel($chapter),
         ]);
 
-        $this->syncChapterTest($chapter, $case->created_by);
+        $this->syncChapterTests($chapter, $case->created_by);
 
         return $case->refresh();
     }
@@ -297,7 +300,7 @@ PROMPT;
                 'updated_at' => now(),
             ]);
 
-        $this->syncChapterTest($chapter);
+        $this->syncChapterTests($chapter);
 
         return $saved;
     }
@@ -339,7 +342,7 @@ PROMPT;
 
         foreach ($chapters as $chapter) {
             try {
-                $this->syncChapterTest($chapter);
+                $this->syncChapterTests($chapter);
             } catch (Throwable $e) {
                 Log::warning('MMWP chapter test sync failed.', [
                     'syllabus_chapter_id' => $chapter->id,
@@ -352,24 +355,114 @@ PROMPT;
     private function chapterTestSchemaReady(): bool
     {
         return Schema::hasTable('mmwp_parts')
-            && Schema::hasColumn('questions', 'mmwp_part_id');
+            && Schema::hasColumn('questions', 'mmwp_part_id')
+            && Schema::hasColumn('mmwp_cases', 'test_number')
+            && Schema::hasColumn('worksheets', 'mmwp_test_number');
     }
 
-    public function syncChapterTest(SyllabusChapter $chapter, ?int $userId = null): ?Worksheet
+    public function nextTestNumber(SyllabusChapter $chapter): int
     {
-        $chapter->loadMissing(['syllabusVersion.gradeLevel', 'topics']);
+        return (int) MmwpCase::query()->where('syllabus_chapter_id', $chapter->id)->max('test_number') + 1;
+    }
 
-        if (! $this->chapterTestSchemaReady()) {
-            return Worksheet::query()
-                ->where('scope', PracticeSetScope::CHAPTER)
-                ->where('syllabus_chapter_id', $chapter->id)
-                ->where('notes', self::WORKSHEET_NOTES)
-                ->first();
-        }
-
+    /**
+     * Regroup the chapter's word problems into tests of the given size, in saved order.
+     */
+    public function splitChapterTests(SyllabusChapter $chapter, int $size, ?int $userId = null): int
+    {
+        $size = max(1, $size);
         $cases = MmwpCase::query()
             ->where('status', MmwpCase::STATUS_PUBLISHED)
             ->where('syllabus_chapter_id', $chapter->id)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        DB::transaction(function () use ($cases, $size) {
+            foreach ($cases->values() as $index => $case) {
+                $case->update(['test_number' => intdiv($index, $size) + 1]);
+            }
+        });
+
+        $this->syncChapterTests($chapter, $userId);
+
+        return (int) ceil($cases->count() / $size);
+    }
+
+    /**
+     * @return list<array{number: int, cases_count: int, blank_count: int, set_code: ?string}>
+     */
+    public function testSummaries(SyllabusChapter $chapter): array
+    {
+        $codes = Worksheet::query()
+            ->where('scope', PracticeSetScope::CHAPTER)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('notes', self::WORKSHEET_NOTES)
+            ->get(['mmwp_test_number', 'set_code'])
+            ->mapWithKeys(fn (Worksheet $worksheet) => [(int) ($worksheet->mmwp_test_number ?: 1) => $worksheet->set_code]);
+
+        return MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->withCount('parts')
+            ->get()
+            ->groupBy('test_number')
+            ->sortKeys()
+            ->map(fn (Collection $cases, $number) => [
+                'number' => (int) $number,
+                'cases_count' => $cases->count(),
+                'blank_count' => (int) $cases->sum('parts_count'),
+                'set_code' => $codes->get((int) $number),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<int, Worksheet> published word-problem tests keyed by test number
+     */
+    public function syncChapterTests(SyllabusChapter $chapter, ?int $userId = null): array
+    {
+        $chapter->loadMissing(['syllabusVersion.gradeLevel', 'topics']);
+
+        $existing = Worksheet::query()
+            ->where('scope', PracticeSetScope::CHAPTER)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('notes', self::WORKSHEET_NOTES)
+            ->orderBy('id')
+            ->get();
+
+        if (! $this->chapterTestSchemaReady()) {
+            return $existing->isEmpty() ? [] : [1 => $existing->first()];
+        }
+
+        $numbers = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->distinct()
+            ->pluck('test_number')
+            ->merge($existing->map(fn (Worksheet $worksheet) => $worksheet->mmwp_test_number ?: 1))
+            ->map(fn ($number) => (int) $number)
+            ->unique()
+            ->sort();
+
+        $tests = [];
+        foreach ($numbers as $number) {
+            $worksheet = $this->syncTest($chapter, $number, $userId);
+            if ($worksheet && $worksheet->status === Worksheet::STATUS_PUBLISHED) {
+                $tests[$number] = $worksheet;
+            }
+        }
+
+        return $tests;
+    }
+
+    private function syncTest(SyllabusChapter $chapter, int $testNumber, ?int $userId = null): ?Worksheet
+    {
+        $cases = MmwpCase::query()
+            ->where('status', MmwpCase::STATUS_PUBLISHED)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->where('test_number', $testNumber)
             ->with('parts')
             ->orderBy('sort_order')
             ->orderBy('id')
@@ -379,6 +472,13 @@ PROMPT;
             ->where('scope', PracticeSetScope::CHAPTER)
             ->where('syllabus_chapter_id', $chapter->id)
             ->where('notes', self::WORKSHEET_NOTES)
+            ->where(function ($query) use ($testNumber) {
+                $query->where('mmwp_test_number', $testNumber);
+                if ($testNumber === 1) {
+                    $query->orWhereNull('mmwp_test_number');
+                }
+            })
+            ->orderBy('id')
             ->first();
 
         if ($cases->isEmpty()) {
@@ -398,12 +498,15 @@ PROMPT;
             return $worksheet;
         }
 
+        $partIds = $cases->flatMap->parts->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $title = 'MMWP word problems · Test '.$testNumber.' ('.$partCount.' blanks)';
+
         $latestCaseTouch = $cases->max(fn (MmwpCase $case) => optional($case->updated_at)?->timestamp ?? 0);
         $latestPartTouch = $cases->flatMap->parts->max(fn (MmwpPart $part) => optional($part->updated_at)?->timestamp ?? 0);
         if (
             $worksheet
             && $worksheet->status === Worksheet::STATUS_PUBLISHED
-            && (int) $worksheet->questions()->count() === $partCount
+            && $worksheet->questions()->pluck('questions.mmwp_part_id')->map(fn ($id) => (int) $id)->sort()->values()->all() === $partIds
             && (optional($worksheet->updated_at)?->timestamp ?? 0) >= max($latestCaseTouch, $latestPartTouch)
         ) {
             return $worksheet;
@@ -412,12 +515,13 @@ PROMPT;
         $topic = $this->topicForChapter($chapter);
         $userId = $userId ?: $cases->first()?->created_by;
 
-        $worksheet = DB::transaction(function () use ($chapter, $cases, $worksheet, $topic, $userId, $partCount) {
+        $worksheet = DB::transaction(function () use ($chapter, $cases, $worksheet, $topic, $userId, $title, $testNumber) {
             if (! $worksheet) {
                 $setNumber = app(PracticeSetService::class)->nextChapterSetNumber((int) $chapter->id);
                 $setCode = app(PracticeSetCodeService::class)->generateChapterTest($chapter);
                 $worksheet = Worksheet::query()->create([
-                    'title' => 'MMWP word problems ('.$partCount.' blanks)',
+                    'title' => $title,
+                    'mmwp_test_number' => $testNumber,
                     'set_number' => $setNumber,
                     'set_code' => $setCode,
                     'tier' => PracticeSetTier::CHAPTER_TEST,
@@ -432,7 +536,8 @@ PROMPT;
                 ]);
             } else {
                 $worksheet->update([
-                    'title' => 'MMWP word problems ('.$partCount.' blanks)',
+                    'title' => $title,
+                    'mmwp_test_number' => $testNumber,
                     'status' => Worksheet::STATUS_PUBLISHED,
                 ]);
             }
@@ -494,7 +599,16 @@ PROMPT;
             if ($staleIds !== []) {
                 $worksheet->questions()->detach($staleIds);
                 if (! $hasAttempts) {
-                    Question::query()->whereIn('id', $staleIds)->whereNotNull('mmwp_part_id')->delete();
+                    Question::query()
+                        ->whereIn('id', $staleIds)
+                        ->whereNotNull('mmwp_part_id')
+                        ->whereNotIn('mmwp_part_id', MmwpPart::query()
+                            ->whereIn('mmwp_case_id', MmwpCase::query()
+                                ->where('status', MmwpCase::STATUS_PUBLISHED)
+                                ->where('syllabus_chapter_id', $chapter->id)
+                                ->select('id'))
+                            ->select('id'))
+                        ->delete();
                 }
             }
 
@@ -627,38 +741,36 @@ PROMPT;
                 continue;
             }
 
-            $worksheet = Worksheet::query()
-                ->where('scope', PracticeSetScope::CHAPTER)
-                ->where('syllabus_chapter_id', $chapter->id)
-                ->where('notes', self::WORKSHEET_NOTES)
-                ->where('status', Worksheet::STATUS_PUBLISHED)
-                ->first();
-
             $first = $chapterCases->first();
-            $sets[] = [
-                'chapter_id' => (int) $chapter->id,
-                'class_label' => $chapter->syllabusVersion?->gradeLevel?->name ?: $first?->class_label,
-                'board_label' => $chapter->syllabusVersion?->board?->code,
-                'chapter_label' => $this->chapterLabel($chapter),
-                'case_count' => $chapterCases->count(),
-                'blank_count' => (int) $chapterCases->sum('parts_count'),
-                'set_code' => $worksheet?->set_code,
-                'open_url' => route('student.mmwp.chapter', $chapter),
-            ];
+            foreach ($this->testSummaries($chapter) as $test) {
+                $sets[] = [
+                    'chapter_id' => (int) $chapter->id,
+                    'test_number' => $test['number'],
+                    'class_label' => $chapter->syllabusVersion?->gradeLevel?->name ?: $first?->class_label,
+                    'board_label' => $chapter->syllabusVersion?->board?->code,
+                    'chapter_label' => $this->chapterLabel($chapter),
+                    'case_count' => $test['cases_count'],
+                    'blank_count' => $test['blank_count'],
+                    'set_code' => $test['set_code'],
+                    'open_url' => route('student.mmwp.chapter', ['syllabusChapter' => $chapter, 'test' => $test['number']]),
+                ];
+            }
         }
 
         usort($sets, function (array $left, array $right) {
-            return [$left['class_label'], $left['chapter_label']] <=> [$right['class_label'], $right['chapter_label']];
+            return [$left['class_label'], $left['chapter_label'], $left['test_number']]
+                <=> [$right['class_label'], $right['chapter_label'], $right['test_number']];
         });
 
         return $sets;
     }
 
-    public function openChapterSet(User $user, SyllabusChapter $chapter): string
+    public function openChapterSet(User $user, SyllabusChapter $chapter, ?int $testNumber = null): string
     {
         $chapter->loadMissing('syllabusVersion');
-        $worksheet = $this->syncChapterTest($chapter, $user->id);
-        abort_unless($worksheet && $worksheet->status === Worksheet::STATUS_PUBLISHED, 404);
+        $tests = $this->syncChapterTests($chapter, $user->id);
+        $worksheet = $testNumber ? ($tests[$testNumber] ?? null) : (reset($tests) ?: null);
+        abort_unless($worksheet, 404);
 
         if ($user->isAdmin()) {
             return route('admin.practice-sets.show', $worksheet);

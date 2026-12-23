@@ -29,6 +29,7 @@ class Worksheet extends Model
         'syllabus_chapter_id',
         'status',
         'notes',
+        'mmwp_test_number',
         'created_by',
         'purpose',
         'catch_up_parent_worksheet_id',

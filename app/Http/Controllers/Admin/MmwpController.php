@@ -72,6 +72,7 @@ class MmwpController extends Controller
                 'chapter_label' => $case->chapter_label,
                 'difficulty' => $case->difficulty,
                 'parts_count' => $case->parts_count,
+                'test_number' => $case->test_number,
                 'status' => $case->status,
                 'syllabus_chapter_id' => $case->syllabus_chapter_id,
                 'play_url' => route('admin.mmwp.play', $case),
@@ -87,6 +88,7 @@ class MmwpController extends Controller
             'selectedGradeId' => $gradeId,
             'selectedChapterId' => $chapter?->id,
             'showUnlinked' => $showUnlinked,
+            'tests' => $chapter ? $this->mmwp->testSummaries($chapter) : [],
             'chapter' => $chapter ? [
                 'id' => $chapter->id,
                 'label' => ($chapter->syllabusVersion?->board?->code ?? '').' '
@@ -128,6 +130,7 @@ class MmwpController extends Controller
         $validated = $request->validate([
             'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
             'json' => ['required', 'string'],
+            'test_number' => ['nullable', 'integer', 'min:1', 'max:999'],
         ]);
 
         $chapter = SyllabusChapter::query()
@@ -136,7 +139,7 @@ class MmwpController extends Controller
 
         try {
             $cases = $this->mmwp->parseImport($validated['json']);
-            $saved = $this->mmwp->saveCases($cases, $chapter, $request->user()?->id);
+            $saved = $this->mmwp->saveCases($cases, $chapter, $request->user()?->id, isset($validated['test_number']) ? (int) $validated['test_number'] : null);
         } catch (\InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
         } catch (\Throwable $e) {
@@ -149,7 +152,25 @@ class MmwpController extends Controller
 
         return redirect()
             ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
-            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).'.');
+            ->with('success', count($saved).' MMWP case'.(count($saved) === 1 ? '' : 's').' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).' · Test '.$saved[0]->test_number.'.');
+    }
+
+    public function split(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
+            'size' => ['required', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $chapter = SyllabusChapter::query()
+            ->with(['syllabusVersion.gradeLevel'])
+            ->findOrFail($validated['syllabus_chapter_id']);
+
+        $count = $this->mmwp->splitChapterTests($chapter, (int) $validated['size'], $request->user()?->id);
+
+        return redirect()
+            ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
+            ->with('success', 'This chapter now has '.$count.' word-problem test'.($count === 1 ? '' : 's').'.');
     }
 
     public function linkUnlinked(Request $request): RedirectResponse

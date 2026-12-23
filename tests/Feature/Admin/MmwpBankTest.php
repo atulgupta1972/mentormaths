@@ -6,6 +6,7 @@ use App\Models\AcademicYear;
 use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\MmwpCase;
+use App\Models\Question;
 use App\Models\SetAssignment;
 use App\Models\SetAttempt;
 use App\Models\Student;
@@ -15,6 +16,7 @@ use App\Models\Subject;
 use App\Models\SyllabusChapter;
 use App\Models\SyllabusVersion;
 use App\Models\User;
+use App\Models\Worksheet;
 use App\Services\ClassCoverageService;
 use App\Services\MmwpService;
 use Illuminate\Database\Schema\Blueprint;
@@ -231,10 +233,10 @@ class MmwpBankTest extends TestCase
         $this->assertNotNull($chapterRow);
         $this->assertCount(1, $chapterRow['mmwp_cases']);
         $this->assertSame('School garden fence', $chapterRow['mmwp_cases'][0]['title']);
-        $this->assertNotNull($chapterRow['mmwp_set']);
-        $this->assertSame('MMWP', $chapterRow['mmwp_set']['short_label']);
-        $this->assertSame(2, $chapterRow['mmwp_set']['question_count']);
-        $this->assertTrue($chapterRow['mmwp_set']['is_mmwp']);
+        $this->assertCount(1, $chapterRow['mmwp_sets']);
+        $this->assertSame('MMWP', $chapterRow['mmwp_sets'][0]['short_label']);
+        $this->assertSame(2, $chapterRow['mmwp_sets'][0]['question_count']);
+        $this->assertTrue($chapterRow['mmwp_sets'][0]['is_mmwp']);
 
         $worksheet = \App\Models\Worksheet::query()
             ->where('syllabus_chapter_id', $chapter->id)
@@ -1018,6 +1020,50 @@ class MmwpBankTest extends TestCase
         $this->assertSame(4, (int) $attempt->first_try_correct_count);
         $this->assertSame(1, (int) $attempt->given_up_count);
         $this->assertSame(5, (int) $attempt->max_score);
+    }
+
+    public function test_a_chapter_can_hold_several_word_problem_tests(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $json = fn (string ...$titles) => json_encode(['cases' => array_map(fn (string $title) => [
+            'title' => $title,
+            'stem' => $title.' story.',
+            'parts' => [
+                ['question' => 'First is ____.', 'correct_answer' => '1'],
+                ['question' => 'Second is ____.', 'correct_answer' => '2'],
+            ],
+        ], $titles)]);
+        $save = fn (array $data) => $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), ['syllabus_chapter_id' => $chapter->id, ...$data])
+            ->assertSessionHas('success');
+        $tests = fn () => Worksheet::query()
+            ->where('notes', 'mmwp')
+            ->where('status', Worksheet::STATUS_PUBLISHED)
+            ->orderBy('mmwp_test_number')
+            ->get()
+            ->mapWithKeys(fn (Worksheet $worksheet) => [$worksheet->mmwp_test_number => $worksheet->questions()->count()])
+            ->all();
+
+        $save(['json' => $json('One', 'Two', 'Three')]);
+        $save(['json' => $json('Four')]);
+        $this->assertSame([1 => 6, 2 => 2], $tests());
+
+        $save(['json' => $json('Five'), 'test_number' => 2]);
+        $this->assertSame([1 => 6, 2 => 4], $tests());
+
+        $questionIds = Question::query()->whereNotNull('mmwp_part_id')->orderBy('id')->pluck('id')->all();
+        $split = fn (int $size) => $this->actingAs($admin)
+            ->post(route('admin.mmwp.split'), ['syllabus_chapter_id' => $chapter->id, 'size' => $size])
+            ->assertSessionHas('success');
+
+        $split(2);
+        $this->assertSame([1 => 4, 2 => 4, 3 => 2], $tests());
+
+        $split(5);
+        $this->assertSame([1 => 10], $tests());
+        $this->assertSame($questionIds, Question::query()->whereNotNull('mmwp_part_id')->orderBy('id')->pluck('id')->all());
     }
 
     public function test_import_without_chapter_is_rejected(): void

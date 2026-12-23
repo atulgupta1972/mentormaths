@@ -459,6 +459,7 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::get('/mmwp', [AdminMmwpController::class, 'index'])->name('mmwp.index');
     Route::post('/mmwp/prompt', [AdminMmwpController::class, 'prompt'])->name('mmwp.prompt');
     Route::post('/mmwp', [AdminMmwpController::class, 'store'])->name('mmwp.store');
+    Route::post('/mmwp/split', [AdminMmwpController::class, 'split'])->name('mmwp.split');
     Route::post('/mmwp/link-unlinked', [AdminMmwpController::class, 'linkUnlinked'])->name('mmwp.link-unlinked');
     Route::post('/mmwp/{mmwp}/link', [AdminMmwpController::class, 'link'])->name('mmwp.link');
     Route::get('/mmwp/{mmwp}/play', [AdminMmwpController::class, 'play'])->name('mmwp.play');
