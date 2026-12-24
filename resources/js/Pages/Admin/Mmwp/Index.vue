@@ -421,6 +421,9 @@ const grouped = computed(() => props.cases);
                     <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
                         {{ showUnlinked ? 'Unlinked starter cases' : 'Bank' }} · {{ grouped.length }} case{{ grouped.length === 1 ? '' : 's' }}
                     </h3>
+                    <p v-if="!showUnlinked && grouped.length" class="mt-1 text-xs text-slate-500">
+                        Each part shows the answer kind and the correct answer. Use Edit answers to change them.
+                    </p>
                 </div>
                 <div v-if="showUnlinked" class="border-b border-slate-100 px-4 py-3">
                     <p class="text-sm text-slate-600">
@@ -454,21 +457,44 @@ const grouped = computed(() => props.cases);
                     <li
                         v-for="item in grouped"
                         :key="item.id"
-                        class="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                        class="space-y-3 px-4 py-4"
                     >
-                        <div class="min-w-0 flex-1">
-                            <p class="text-xs font-semibold uppercase tracking-wide text-teal-800">
-                                {{ item.class_label || 'All classes' }} · {{ item.chapter_label }} · {{ item.difficulty }}
-                            </p>
-                            <p class="font-semibold text-slate-900">{{ item.title }}</p>
-                            <p class="text-sm text-slate-500"><span v-if="item.syllabus_chapter_id">Test {{ item.test_number }} · </span>{{ item.parts_count }} blanks · {{ item.status }}</p>
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="min-w-0 flex-1">
+                                <p class="text-xs font-semibold uppercase tracking-wide text-teal-800">
+                                    {{ item.class_label || 'All classes' }} · {{ item.chapter_label }} · {{ item.difficulty }}
+                                </p>
+                                <p class="font-semibold text-slate-900">{{ item.title }}</p>
+                                <p class="text-sm text-slate-500"><span v-if="item.syllabus_chapter_id">Test {{ item.test_number }} · </span>{{ item.parts_count }} blanks · {{ item.status }}</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <Link
+                                    :href="item.edit_url"
+                                    class="rounded-md bg-white px-3 py-1.5 text-sm font-bold text-teal-800 ring-1 ring-teal-700 hover:bg-teal-50"
+                                >
+                                    Edit answers
+                                </Link>
+                                <Link
+                                    :href="item.play_url"
+                                    class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800"
+                                >
+                                    Preview
+                                </Link>
+                            </div>
                         </div>
-                        <Link
-                            :href="item.play_url"
-                            class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-teal-800"
-                        >
-                            Preview
-                        </Link>
+                        <p v-if="item.stem" class="text-sm text-slate-700">{{ item.stem }}</p>
+                        <ul class="space-y-2 rounded-lg bg-slate-50 p-3">
+                            <li v-for="part in item.parts || []" :key="part.id" class="text-sm text-slate-800">
+                                <p>
+                                    <span class="font-semibold">{{ part.part_label }}</span>
+                                    {{ part.question_text }}
+                                </p>
+                                <p class="mt-0.5 text-slate-600">
+                                    Answer kind: <span class="font-semibold text-slate-900">{{ part.answer_format_label }}</span>
+                                    · Correct answer: <span class="font-semibold text-slate-900">{{ part.correct_answer }}</span>
+                                </p>
+                            </li>
+                        </ul>
                     </li>
                 </ul>
             </section>

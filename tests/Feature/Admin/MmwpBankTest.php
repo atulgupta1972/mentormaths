@@ -2,10 +2,15 @@
 
 namespace Tests\Feature\Admin;
 
+use App\Http\Middleware\EnsureBasicsDrillComplete;
+use App\Http\Middleware\EnsureFormulaDrillComplete;
+use App\Http\Middleware\EnsureMensurationMatchComplete;
+use App\Http\Middleware\EnsureParentContactMapped;
 use App\Models\AcademicYear;
 use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\MmwpCase;
+use App\Models\MmwpPart;
 use App\Models\Question;
 use App\Models\SetAssignment;
 use App\Models\SetAttempt;
@@ -17,6 +22,7 @@ use App\Models\SyllabusChapter;
 use App\Models\SyllabusVersion;
 use App\Models\User;
 use App\Models\Worksheet;
+use App\Services\AdminGradeContext;
 use App\Services\ClassCoverageService;
 use App\Services\MmwpService;
 use Illuminate\Database\Schema\Blueprint;
@@ -114,7 +120,7 @@ class MmwpBankTest extends TestCase
     {
         $this->withoutVite();
         $this->withoutMiddleware([
-            \App\Http\Middleware\EnsureParentContactMapped::class,
+            EnsureParentContactMapped::class,
         ]);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
@@ -203,14 +209,14 @@ class MmwpBankTest extends TestCase
 
         $open = $this->actingAs($user)
             ->get(route('student.mmwp.chapter', $chapter));
-        $assignment = \App\Models\SetAssignment::query()
+        $assignment = SetAssignment::query()
             ->where('student_enrollment_id', $enrollment->id)
             ->first();
         $this->assertNotNull($assignment);
         $open->assertRedirect(route('student.assignments.show', $assignment));
 
         $this->actingAs($admin)
-            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->withSession([AdminGradeContext::SESSION_KEY => $grade->id])
             ->get(route('student.mmwp.catalog'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -221,7 +227,7 @@ class MmwpBankTest extends TestCase
 
         $class9 = GradeLevel::query()->create(['name' => 'Class 9', 'sort_order' => 9, 'is_active' => true]);
         $this->actingAs($admin)
-            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $class9->id])
+            ->withSession([AdminGradeContext::SESSION_KEY => $class9->id])
             ->get(route('student.mmwp.catalog'))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -238,7 +244,7 @@ class MmwpBankTest extends TestCase
         $this->assertSame(2, $chapterRow['mmwp_sets'][0]['question_count']);
         $this->assertTrue($chapterRow['mmwp_sets'][0]['is_mmwp']);
 
-        $worksheet = \App\Models\Worksheet::query()
+        $worksheet = Worksheet::query()
             ->where('syllabus_chapter_id', $chapter->id)
             ->where('notes', 'mmwp')
             ->first();
@@ -252,7 +258,7 @@ class MmwpBankTest extends TestCase
     {
         $this->withoutVite();
         $this->withoutMiddleware([
-            \App\Http\Middleware\EnsureParentContactMapped::class,
+            EnsureParentContactMapped::class,
         ]);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
@@ -320,7 +326,7 @@ class MmwpBankTest extends TestCase
         ]);
 
         $this->actingAs($admin)
-            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->withSession([AdminGradeContext::SESSION_KEY => $grade->id])
             ->get(route('admin.school-study-plan.index', ['student_id' => $student->id]))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
@@ -394,21 +400,21 @@ class MmwpBankTest extends TestCase
                 'school_name' => 'School',
                 'status' => StudentEnrollment::STATUS_ACTIVE,
             ]);
-            app(\App\Services\ClassCoverageService::class)->markUnderStudy($enrollment, $chapter);
+            app(ClassCoverageService::class)->markUnderStudy($enrollment, $chapter);
         }
 
-        $worksheet = \App\Models\Worksheet::query()
+        $worksheet = Worksheet::query()
             ->where('syllabus_chapter_id', $chapter->id)
             ->where('notes', 'mmwp')
             ->firstOrFail();
-        $before = \App\Models\SetAssignment::query()->where('worksheet_id', $worksheet->id)->count();
+        $before = SetAssignment::query()->where('worksheet_id', $worksheet->id)->count();
 
         $this->actingAs($admin)
-            ->withSession([\App\Services\AdminGradeContext::SESSION_KEY => $grade->id])
+            ->withSession([AdminGradeContext::SESSION_KEY => $grade->id])
             ->get(route('admin.school-study-plan.index', ['student_id' => Student::query()->where('name', 'Student A')->value('id')]))
             ->assertOk();
 
-        $this->assertSame($before, \App\Models\SetAssignment::query()->where('worksheet_id', $worksheet->id)->count());
+        $this->assertSame($before, SetAssignment::query()->where('worksheet_id', $worksheet->id)->count());
         $this->assertSame(2, $before);
     }
 
@@ -646,9 +652,9 @@ class MmwpBankTest extends TestCase
     {
         $this->withoutVite();
         $this->withoutMiddleware([
-            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
-            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
-            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+            EnsureFormulaDrillComplete::class,
+            EnsureMensurationMatchComplete::class,
+            EnsureBasicsDrillComplete::class,
         ]);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
@@ -822,9 +828,9 @@ class MmwpBankTest extends TestCase
     {
         $this->withoutVite();
         $this->withoutMiddleware([
-            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
-            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
-            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+            EnsureFormulaDrillComplete::class,
+            EnsureMensurationMatchComplete::class,
+            EnsureBasicsDrillComplete::class,
         ]);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
@@ -915,9 +921,9 @@ class MmwpBankTest extends TestCase
     {
         $this->withoutVite();
         $this->withoutMiddleware([
-            \App\Http\Middleware\EnsureFormulaDrillComplete::class,
-            \App\Http\Middleware\EnsureMensurationMatchComplete::class,
-            \App\Http\Middleware\EnsureBasicsDrillComplete::class,
+            EnsureFormulaDrillComplete::class,
+            EnsureMensurationMatchComplete::class,
+            EnsureBasicsDrillComplete::class,
         ]);
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
@@ -1064,6 +1070,137 @@ class MmwpBankTest extends TestCase
         $split(5);
         $this->assertSame([1 => 10], $tests());
         $this->assertSame($questionIds, Question::query()->whereNotNull('mmwp_part_id')->orderBy('id')->pluck('id')->all());
+    }
+
+    public function test_admin_bank_shows_answer_kind_and_correct_answer_for_each_part(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'Garden posts',
+                        'stem' => 'A garden uses x posts and 4 extra posts, 19 in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'method_hint' => 'Write the total as an equation.',
+                                'explanation' => 'x+4=19.',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'method_hint' => 'Subtract 4.',
+                                'explanation' => 'x = 15.',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->where('cases.0.parts.0.answer_format', 'text')
+                ->where('cases.0.parts.0.answer_format_label', 'Symbol or text')
+                ->where('cases.0.parts.0.correct_answer', 'x+4=19')
+                ->where('cases.0.parts.1.answer_format_label', 'Whole number')
+                ->where('cases.0.parts.1.correct_answer', '15')
+                ->has('cases.0.edit_url'));
+    }
+
+    public function test_admin_can_edit_word_problem_answers_and_student_blank_is_updated(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'Garden posts',
+                        'stem' => 'A garden uses x posts and 4 extra posts, 19 in all.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The equation is ____.',
+                                'answer_format' => 'text',
+                                'correct_answer' => 'x+4=19',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The value of x is ____.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '15',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect();
+
+        $case = MmwpCase::query()->where('title', 'Garden posts')->firstOrFail();
+        $parts = $case->parts()->orderBy('sort_order')->get();
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.edit', $case))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Edit')
+                ->where('case.parts.1.correct_answer', '15'));
+
+        $this->actingAs($admin)
+            ->put(route('admin.mmwp.update', $case), [
+                'title' => 'Garden posts',
+                'topic' => 'Simple equations',
+                'difficulty' => 'Easy',
+                'stem' => 'A garden uses x posts and 4 extra posts, 19 in all.',
+                'parts' => [
+                    [
+                        'id' => $parts[0]->id,
+                        'part_label' => '(i)',
+                        'question_text' => 'The equation is ____.',
+                        'answer_format' => 'text',
+                        'correct_answer' => 'x+4=19',
+                        'marks' => 1,
+                    ],
+                    [
+                        'id' => $parts[1]->id,
+                        'part_label' => '(ii)',
+                        'question_text' => 'The value of x is ____.',
+                        'answer_format' => 'integer',
+                        'correct_answer' => '19',
+                        'method_hint' => 'Add the extra posts to x.',
+                        'explanation' => 'x = 19.',
+                        'marks' => 1,
+                    ],
+                ],
+            ])
+            ->assertRedirect(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]));
+
+        $this->assertSame('19', (string) MmwpPart::query()->whereKey($parts[1]->id)->value('correct_answer'));
+
+        $question = Question::query()->where('mmwp_part_id', $parts[1]->id)->firstOrFail();
+        $this->assertSame('19', $question->blankAnswer()->value('correct_answer'));
+        $this->assertSame('integer', $question->blankAnswer()->value('answer_format'));
     }
 
     public function test_import_without_chapter_is_rejected(): void

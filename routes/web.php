@@ -462,6 +462,8 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::post('/mmwp/split', [AdminMmwpController::class, 'split'])->name('mmwp.split');
     Route::post('/mmwp/link-unlinked', [AdminMmwpController::class, 'linkUnlinked'])->name('mmwp.link-unlinked');
     Route::post('/mmwp/{mmwp}/link', [AdminMmwpController::class, 'link'])->name('mmwp.link');
+    Route::get('/mmwp/{mmwp}/edit', [AdminMmwpController::class, 'edit'])->name('mmwp.edit');
+    Route::put('/mmwp/{mmwp}', [AdminMmwpController::class, 'update'])->name('mmwp.update');
     Route::get('/mmwp/{mmwp}/play', [AdminMmwpController::class, 'play'])->name('mmwp.play');
     Route::post('/mmwp/{mmwp}/check', [AdminMmwpController::class, 'check'])->name('mmwp.check');
 

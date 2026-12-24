@@ -54,6 +54,7 @@ class MmwpController extends Controller
         $dashboard = $this->mmwp->coverageDashboard($boardId ? (int) $boardId : null, $gradeId);
 
         $cases = MmwpCase::query()
+            ->with('parts')
             ->withCount('parts')
             ->when($showUnlinked, fn ($query) => $query->whereNull('syllabus_chapter_id'))
             ->when(! $showUnlinked && $chapterId, fn ($query) => $query->where('syllabus_chapter_id', $chapterId))
@@ -64,19 +65,26 @@ class MmwpController extends Controller
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
-            ->map(fn (MmwpCase $case) => [
-                'id' => $case->id,
-                'title' => $case->title,
-                'topic' => $case->topic,
-                'class_label' => $case->class_label,
-                'chapter_label' => $case->chapter_label,
-                'difficulty' => $case->difficulty,
-                'parts_count' => $case->parts_count,
-                'test_number' => $case->test_number,
-                'status' => $case->status,
-                'syllabus_chapter_id' => $case->syllabus_chapter_id,
-                'play_url' => route('admin.mmwp.play', $case),
-            ]);
+            ->map(function (MmwpCase $case) {
+                $review = $this->mmwp->editPayload($case);
+
+                return [
+                    'id' => $case->id,
+                    'title' => $case->title,
+                    'topic' => $case->topic,
+                    'stem' => $case->stem,
+                    'class_label' => $case->class_label,
+                    'chapter_label' => $case->chapter_label,
+                    'difficulty' => $case->difficulty,
+                    'parts_count' => $case->parts_count,
+                    'test_number' => $case->test_number,
+                    'status' => $case->status,
+                    'syllabus_chapter_id' => $case->syllabus_chapter_id,
+                    'play_url' => route('admin.mmwp.play', $case),
+                    'edit_url' => route('admin.mmwp.edit', $case),
+                    'parts' => $review['parts'],
+                ];
+            });
 
         return Inertia::render('Admin/Mmwp/Index', [
             'cases' => $cases,
@@ -217,6 +225,53 @@ class MmwpController extends Controller
         return redirect()
             ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
             ->with('success', $mmwp->title.' saved for '.$class.' · '.$this->mmwp->chapterLabel($chapter).'.');
+    }
+
+    public function edit(MmwpCase $mmwp): Response
+    {
+        $back = $mmwp->syllabus_chapter_id
+            ? route('admin.mmwp.index', ['syllabus_chapter_id' => $mmwp->syllabus_chapter_id])
+            : route('admin.mmwp.index');
+
+        return Inertia::render('Admin/Mmwp/Edit', [
+            'case' => $this->mmwp->editPayload($mmwp),
+            'back_url' => $back,
+            'play_url' => route('admin.mmwp.play', $mmwp),
+        ]);
+    }
+
+    public function update(Request $request, MmwpCase $mmwp): RedirectResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'topic' => ['nullable', 'string', 'max:255'],
+            'stem' => ['required', 'string'],
+            'difficulty' => ['nullable', 'string', 'max:20'],
+            'parts' => ['required', 'array', 'min:2'],
+            'parts.*.id' => ['required', 'integer'],
+            'parts.*.part_label' => ['nullable', 'string', 'max:40'],
+            'parts.*.question_text' => ['required', 'string'],
+            'parts.*.answer_format' => ['required', 'string', 'max:20'],
+            'parts.*.correct_answer' => ['required', 'string', 'max:255'],
+            'parts.*.decimal_places' => ['nullable', 'integer', 'min:0', 'max:8'],
+            'parts.*.method_hint' => ['nullable', 'string'],
+            'parts.*.explanation' => ['nullable', 'string'],
+            'parts.*.marks' => ['nullable', 'integer', 'min:1', 'max:10'],
+        ]);
+
+        try {
+            $updated = $this->mmwp->updateCase($mmwp, $validated);
+        } catch (\InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $back = $updated->syllabus_chapter_id
+            ? route('admin.mmwp.index', ['syllabus_chapter_id' => $updated->syllabus_chapter_id])
+            : route('admin.mmwp.index');
+
+        return redirect()
+            ->to($back)
+            ->with('success', $updated->title.' answers saved.');
     }
 
     public function play(MmwpCase $mmwp): Response

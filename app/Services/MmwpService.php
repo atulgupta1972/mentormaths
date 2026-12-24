@@ -222,7 +222,7 @@ PROMPT;
             throw new InvalidArgumentException('Choose the class chapter before saving MMWP cases.');
         }
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($cases, $chapter, $userId, $testNumber) {
+        return DB::transaction(function () use ($cases, $chapter, $userId, $testNumber) {
             $testNumber = $testNumber ?: $this->nextTestNumber($chapter);
             $saved = [];
             $sort = (int) MmwpCase::query()->max('sort_order');
@@ -260,6 +260,128 @@ PROMPT;
             $this->syncChapterTests($chapter, $userId);
 
             return $saved;
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function editPayload(MmwpCase $case): array
+    {
+        $case->loadMissing('parts');
+
+        return [
+            'id' => $case->id,
+            'title' => $case->title,
+            'topic' => $case->topic,
+            'stem' => $case->stem,
+            'difficulty' => $case->difficulty,
+            'class_label' => $case->class_label,
+            'chapter_label' => $case->chapter_label,
+            'test_number' => $case->test_number,
+            'syllabus_chapter_id' => $case->syllabus_chapter_id,
+            'parts' => $case->parts->map(fn (MmwpPart $part) => [
+                'id' => $part->id,
+                'part_label' => $part->part_label,
+                'question_text' => $part->question_text,
+                'answer_format' => $part->answer_format,
+                'answer_format_label' => $this->answers->formatLabel($part->answer_format),
+                'correct_answer' => $part->correct_answer,
+                'decimal_places' => $part->decimal_places,
+                'method_hint' => $part->method_hint,
+                'explanation' => $part->explanation,
+                'marks' => $part->marks,
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function updateCase(MmwpCase $case, array $data): MmwpCase
+    {
+        $title = trim((string) ($data['title'] ?? ''));
+        $stem = trim((string) ($data['stem'] ?? ''));
+        $partsInput = is_array($data['parts'] ?? null) ? array_values($data['parts']) : [];
+
+        if ($title === '' || $stem === '') {
+            throw new InvalidArgumentException('The word problem needs a title and a stem.');
+        }
+
+        $case->loadMissing('parts');
+        $existing = $case->parts->keyBy('id');
+        if ($partsInput === [] || count($partsInput) !== $existing->count()) {
+            throw new InvalidArgumentException('Keep every part of this word problem when saving.');
+        }
+
+        $cleanParts = [];
+        foreach ($partsInput as $index => $partData) {
+            if (! is_array($partData)) {
+                throw new InvalidArgumentException('Part '.($index + 1).' is invalid.');
+            }
+
+            $partId = (int) ($partData['id'] ?? 0);
+            if (! $existing->has($partId)) {
+                throw new InvalidArgumentException('Part '.($index + 1).' does not belong to this word problem.');
+            }
+
+            $question = $this->normalizeBlank(trim((string) ($partData['question_text'] ?? $partData['question'] ?? '')));
+            $rawAnswer = $partData['correct_answer'] ?? $partData['answer'] ?? '';
+            $answer = is_scalar($rawAnswer) ? trim((string) $rawAnswer) : '';
+            $format = $this->normalizeAnswerFormat((string) ($partData['answer_format'] ?? 'integer'));
+
+            if ($question === '' || $answer === '') {
+                throw new InvalidArgumentException('Part '.($index + 1).' needs a question and an answer.');
+            }
+            if (! str_contains($question, '____')) {
+                throw new InvalidArgumentException('Part '.($index + 1).' must include ____.');
+            }
+            if (! in_array($format, ['integer', 'decimal', 'fraction', 'text'], true)) {
+                throw new InvalidArgumentException('Part '.($index + 1).' has an unknown answer kind.');
+            }
+            if (mb_strlen($answer) > 255) {
+                throw new InvalidArgumentException('Part '.($index + 1).' answer is too long.');
+            }
+
+            $decimalPlaces = $partData['decimal_places'] ?? null;
+            $cleanParts[] = [
+                'id' => $partId,
+                'part_label' => mb_substr(trim((string) ($partData['part_label'] ?? $existing[$partId]->part_label)), 0, 40),
+                'question_text' => $question,
+                'answer_format' => $format,
+                'correct_answer' => $answer,
+                'decimal_places' => $decimalPlaces === null || $decimalPlaces === '' ? null : (int) $decimalPlaces,
+                'method_hint' => trim((string) ($partData['method_hint'] ?? '')),
+                'explanation' => trim((string) ($partData['explanation'] ?? '')),
+                'marks' => max(1, (int) ($partData['marks'] ?? 1)),
+            ];
+        }
+
+        return DB::transaction(function () use ($case, $title, $stem, $data, $cleanParts) {
+            $case->update([
+                'title' => mb_substr($title, 0, 255),
+                'topic' => mb_substr(trim((string) ($data['topic'] ?? '')), 0, 255) ?: null,
+                'difficulty' => mb_substr(trim((string) ($data['difficulty'] ?? $case->difficulty)) ?: 'Medium', 0, 20),
+                'stem' => $stem,
+            ]);
+
+            foreach ($cleanParts as $partData) {
+                $partId = $partData['id'];
+                unset($partData['id']);
+                $part = MmwpPart::query()->whereKey($partId)->where('mmwp_case_id', $case->id)->first();
+                $part?->update($partData);
+            }
+
+            $case->refresh()->load('parts');
+
+            if ($case->syllabus_chapter_id) {
+                $chapter = SyllabusChapter::query()->find($case->syllabus_chapter_id);
+                if ($chapter) {
+                    $this->syncChapterTests($chapter, $case->created_by);
+                }
+            }
+
+            return $case;
         });
     }
 
@@ -508,6 +630,7 @@ PROMPT;
             && $worksheet->status === Worksheet::STATUS_PUBLISHED
             && $worksheet->questions()->pluck('questions.mmwp_part_id')->map(fn ($id) => (int) $id)->sort()->values()->all() === $partIds
             && (optional($worksheet->updated_at)?->timestamp ?? 0) >= max($latestCaseTouch, $latestPartTouch)
+            && $this->worksheetMatchesParts($worksheet, $cases)
         ) {
             return $worksheet;
         }
@@ -660,6 +783,36 @@ PROMPT;
         );
 
         return $match ?: $fallback;
+    }
+
+    /**
+     * @param  Collection<int, MmwpCase>  $cases
+     */
+    private function worksheetMatchesParts(Worksheet $worksheet, Collection $cases): bool
+    {
+        $questions = $worksheet->questions()->with('blankAnswer')->get()->keyBy(fn (Question $question) => (int) $question->mmwp_part_id);
+        $partCount = 0;
+
+        foreach ($cases as $case) {
+            foreach ($case->parts as $part) {
+                $partCount++;
+                $question = $questions->get((int) $part->id);
+                if (! $question) {
+                    return false;
+                }
+                if ((string) $question->question_text !== $this->questionTextForPart($case, $part)) {
+                    return false;
+                }
+                if ((string) ($question->blankAnswer?->correct_answer ?? '') !== (string) $part->correct_answer) {
+                    return false;
+                }
+                if ((string) ($question->blankAnswer?->answer_format ?? '') !== (string) $part->answer_format) {
+                    return false;
+                }
+            }
+        }
+
+        return $questions->count() === $partCount;
     }
 
     private function questionTextForPart(MmwpCase $case, MmwpPart $part): string
