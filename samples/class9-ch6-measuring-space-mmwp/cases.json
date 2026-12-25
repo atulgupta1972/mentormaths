@@ -1,0 +1,284 @@
+{
+  "cases": [
+    {
+      "title": "School kitchen garden",
+      "topic": "Perimeter Basics",
+      "difficulty": "Easy",
+      "needs_diagram": true,
+      "diagram_file": "case1.png",
+      "figure_spec": "Draw rectangle ABCD. Label AB = 16.5 m and AD = 8.0 m. Write 'Fencing ₹20 per m' and 'Square tiles of side 0.5 m' under the rectangle. Do not write the answers on the figure.",
+      "stem": "In the figure, the school kitchen garden is rectangle ABCD. The gardener must order the boundary fence, cover the soil with the marked square tiles, and keep every length from the labelled plan.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The perimeter of garden ABCD is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "49",
+          "method_hint": "The perimeter of a rectangle is twice the sum of its length and breadth.",
+          "explanation": "Perimeter = 2 × (16.5 + 8.0) = 2 × 24.5 = 49.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The area of garden ABCD is ____ m².",
+          "answer_format": "integer",
+          "correct_answer": "132",
+          "method_hint": "The area of a rectangle is length multiplied by breadth.",
+          "explanation": "Area = 16.5 × 8.0 = 132.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The cost of fencing the garden at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "980",
+          "method_hint": "Multiply the perimeter by the fencing rate marked on the figure.",
+          "explanation": "Fencing cost = 49 × 20 = 980.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The number of marked square tiles needed to cover the garden is ____.",
+          "answer_format": "integer",
+          "correct_answer": "528",
+          "method_hint": "Divide the garden area by the area of one square tile.",
+          "explanation": "One tile has area 0.5 × 0.5 = 0.25 m². Number of tiles = 132 ÷ 0.25 = 528.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "If the longer side is increased by 3.5 m and the shorter side is unchanged, the new area is ____ m².",
+          "answer_format": "integer",
+          "correct_answer": "160",
+          "method_hint": "Add the extra length to the longer side, then multiply by the unchanged breadth.",
+          "explanation": "New length = 16.5 + 3.5 = 20 m. New area = 20 × 8.0 = 160.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Park circular fountain path",
+      "topic": "The Story of Pi (π)",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case2.png",
+      "figure_spec": "Draw circle with centre O and radius OP = 10.5 m. Inscribe regular hexagon ABCDEF in the circle, with each hexagon side equal to the radius. Label the radius 10.5 m. Write 'Take π = 22/7' and 'Path decoration ₹25 per m'. Do not write the answers on the figure.",
+      "stem": "In the figure, a park fountain sits at O. Visitors walk the circular path around the fountain and a second path along the inscribed regular hexagon. The municipal team uses the marked radius and the marked value of π.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The diameter of the circular path is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "21",
+          "method_hint": "The diameter of a circle is twice the radius.",
+          "explanation": "Diameter = 2 × 10.5 = 21.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The length of the circular path is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "66",
+          "method_hint": "The circumference of a circle is 2πr. Use the value of π marked on the figure.",
+          "explanation": "Circumference = 2 × (22/7) × 10.5 = 66.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The length of the hexagonal path is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "63",
+          "method_hint": "A regular hexagon inscribed in a circle has each side equal to the radius.",
+          "explanation": "Hexagon perimeter = 6 × 10.5 = 63.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The circular path is longer than the hexagonal path by ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "3",
+          "method_hint": "Subtract the hexagon perimeter from the circumference. This comparison is why π is greater than 3.",
+          "explanation": "Difference = 66 − 63 = 3.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The cost of decorating the circular path at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "1650",
+          "method_hint": "Multiply the circumference by the decoration rate marked on the figure.",
+          "explanation": "Decoration cost = 66 × 25 = 1650.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Triangular herb park",
+      "topic": "Heron's Formula",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case3.png",
+      "figure_spec": "Draw isosceles triangle ABC with AB = AC. Label AB = 13.0 m, AC = 13.0 m and BC = 10.0 m. Write 'Turf ₹30 per m²' and 'Fencing ₹40 per m' beside the triangle. Do not draw a height and do not write the answers on the figure.",
+      "stem": "In the figure, a triangular herb park ABC is to be turfed and fenced. The three boundary lengths are labelled, and no height is marked, so the area must be found from the three sides.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The semi-perimeter of park ABC is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "18",
+          "method_hint": "The semi-perimeter is half the sum of the three sides.",
+          "explanation": "s = (13.0 + 10.0 + 13.0) / 2 = 36 / 2 = 18.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The value of s − BC is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "8",
+          "method_hint": "Subtract the labelled length of BC from the semi-perimeter.",
+          "explanation": "s − BC = 18 − 10.0 = 8.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The area of park ABC is ____ m².",
+          "answer_format": "integer",
+          "correct_answer": "60",
+          "method_hint": "Use Heron's formula: area = √[s(s − a)(s − b)(s − c)].",
+          "explanation": "s − AB = 5, s − AC = 5, s − BC = 8. Area = √(18 × 5 × 5 × 8) = √3600 = 60.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The cost of turfing the park at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "1800",
+          "method_hint": "Multiply the area by the turf rate marked on the figure.",
+          "explanation": "Turf cost = 60 × 30 = 1800.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The cost of fencing the park at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "1440",
+          "method_hint": "Find the perimeter from the three labelled sides, then multiply by the fencing rate.",
+          "explanation": "Perimeter = 13.0 + 10.0 + 13.0 = 36 m. Fencing cost = 36 × 40 = 1440.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Sports pavilion lawn",
+      "topic": "Composite Shapes",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case4.png",
+      "figure_spec": "Draw rectangle ABCD with A bottom-left, B bottom-right, C top-right and D top-left. Label AB = 28.0 m and AD = 14.0 m. Draw a semicircle outward on DC with diameter DC. Mark the centre of DC as O and show the radius. Write 'Take π = 22/7' and 'Paving ₹12 per m²'. Do not write the answers on the figure.",
+      "stem": "In the figure, a sports pavilion lawn is rectangle ABCD with a semicircular sitting bay attached outward on DC. The committee needs the outer boundary, the total paved area, and the paving bill from the labelled plan.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The radius of the semicircular bay is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "14",
+          "method_hint": "The radius of a semicircle is half the diameter. The diameter is the labelled side DC, which equals AB.",
+          "explanation": "DC = AB = 28.0 m, so the radius = 28.0 / 2 = 14.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The length of the curved edge of the bay is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "44",
+          "method_hint": "A semicircular arc is half the circumference, which is πr. Use the value of π marked on the figure.",
+          "explanation": "Arc length = (22/7) × 14 = 44.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The outer perimeter of the whole lawn is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "100",
+          "method_hint": "The outer boundary uses DA, AB and BC, and replaces DC by the semicircular arc.",
+          "explanation": "Outer perimeter = 14.0 + 28.0 + 14.0 + 44 = 100.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The total paved area of the lawn and bay is ____ m².",
+          "answer_format": "integer",
+          "correct_answer": "700",
+          "method_hint": "Add the rectangle area to the area of the semicircle, (1/2)πr².",
+          "explanation": "Rectangle area = 28.0 × 14.0 = 392 m². Semicircle area = (1/2) × (22/7) × 14 × 14 = 308 m². Total area = 392 + 308 = 700.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The cost of paving the whole lawn at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "8400",
+          "method_hint": "Multiply the total paved area by the paving rate marked on the figure.",
+          "explanation": "Paving cost = 700 × 12 = 8400.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Cyclic festival stage",
+      "topic": "Textbook",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case5.png",
+      "figure_spec": "Draw a circle and an isosceles trapezoid ABCD inscribed in the circle. Place AB as the longer parallel base at the bottom and DC as the shorter parallel base at the top. Label AB = 16.0 m, BC = 5.0 m, CD = 10.0 m and DA = 5.0 m. Draw matching parallel marks on AB and DC. Write 'cyclic ABCD' and 'Turf ₹40 per m²'. Do not write the height or the answers on the figure.",
+      "stem": "In the figure, a festival stage is the cyclic quadrilateral ABCD, with the four sides labelled and the parallel bases marked. The organisers need the stage area from the four sides, using the cyclic property of the figure.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The semi-perimeter of stage ABCD is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "18",
+          "method_hint": "The semi-perimeter of a quadrilateral is half the sum of its four sides.",
+          "explanation": "s = (16.0 + 5.0 + 10.0 + 5.0) / 2 = 36 / 2 = 18.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The value of s − AB is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "2",
+          "method_hint": "Subtract the labelled length of AB from the semi-perimeter.",
+          "explanation": "s − AB = 18 − 16.0 = 2.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The area of the cyclic stage is ____ m².",
+          "answer_format": "integer",
+          "correct_answer": "52",
+          "method_hint": "For a cyclic quadrilateral, area = √[(s − a)(s − b)(s − c)(s − d)].",
+          "explanation": "s − AB = 2, s − BC = 13, s − CD = 8, s − DA = 13. Area = √(2 × 13 × 8 × 13) = √2704 = 52.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The perimeter of the stage is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "36",
+          "method_hint": "Add the four labelled side lengths.",
+          "explanation": "Perimeter = 16.0 + 5.0 + 10.0 + 5.0 = 36.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The cost of covering the stage at the marked rate is ₹ ____.",
+          "answer_format": "integer",
+          "correct_answer": "2080",
+          "method_hint": "Multiply the stage area by the turf rate marked on the figure.",
+          "explanation": "Covering cost = 52 × 40 = 2080.",
+          "marks": 2
+        }
+      ]
+    }
+  ]
+}
