@@ -1,0 +1,284 @@
+{
+  "cases": [
+    {
+      "title": "School book-stall bill",
+      "topic": "What is a Linear Equation?",
+      "difficulty": "Easy",
+      "needs_diagram": true,
+      "diagram_file": "case1.png",
+      "figure_spec": "Draw a school book-stall board. Show 4 identical notebook boxes labelled x each. Show a packing charge of Rs 18 and a total bill of Rs 98. Do not write the value of x or any other answer on the figure.",
+      "stem": "In the figure, the school book stall sold a set of identical notebooks with one packing charge. The treasurer has the stall board and must recover the notebook price from the linear equation hidden in the bill.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The packing charge on the stall board is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "18",
+          "method_hint": "Read the packing charge marked on the figure.",
+          "explanation": "The stall board marks the packing charge as 18.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The cost of the four notebooks alone is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "80",
+          "method_hint": "Subtract the packing charge from the total bill.",
+          "explanation": "Notebook cost = 98 - 18 = 80.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The cost of one notebook is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "20",
+          "method_hint": "The four notebooks share the remaining cost equally.",
+          "explanation": "One notebook costs 80 / 4 = 20.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The cost of seven notebooks is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "140",
+          "method_hint": "Multiply the price of one notebook by 7.",
+          "explanation": "Seven notebooks cost 7 x 20 = 140.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The bill for seven notebooks with the same packing charge is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "158",
+          "method_hint": "Add the same packing charge to the cost of seven notebooks.",
+          "explanation": "Bill = 140 + 18 = 158.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Festival number pyramid",
+      "topic": "Solving Basic Equations",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case2.png",
+      "figure_spec": "Draw a three-row number pyramid. Top box = 40. Middle row has two blank boxes. Bottom row is 9, a blank box, and 7. Write the pyramid rule: each box is the sum of the two boxes directly below it. Do not write the missing numbers on the figure.",
+      "stem": "In the figure, the festival committee is filling a number pyramid for the stage backdrop. Each box is the sum of the two boxes directly below it, and only the marked boxes are known.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The sum of the two middle boxes is ____.",
+          "answer_format": "integer",
+          "correct_answer": "40",
+          "method_hint": "The top box is the sum of the two boxes directly below it.",
+          "explanation": "The two middle boxes add to the top box, so their sum is 40.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The missing bottom box is ____.",
+          "answer_format": "integer",
+          "correct_answer": "12",
+          "method_hint": "Let the missing bottom box be c. Then the middle boxes are 9 + c and c + 7, and their sum is the top number.",
+          "explanation": "16 + 2c = 40, so 2c = 24 and c = 12.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The left middle box is ____.",
+          "answer_format": "integer",
+          "correct_answer": "21",
+          "method_hint": "Add the left bottom box to the missing bottom box.",
+          "explanation": "Left middle box = 9 + 12 = 21.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The right middle box is ____.",
+          "answer_format": "integer",
+          "correct_answer": "19",
+          "method_hint": "Add the missing bottom box to the right bottom box.",
+          "explanation": "Right middle box = 12 + 7 = 19.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The sum of the three bottom boxes is ____.",
+          "answer_format": "integer",
+          "correct_answer": "28",
+          "method_hint": "Add the two known bottom numbers to the missing bottom number.",
+          "explanation": "Bottom sum = 9 + 12 + 7 = 28.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Two coaching fee plans",
+      "topic": "Variable on Both Sides",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case3.png",
+      "figure_spec": "Draw two fee cards. Plan A: admission Rs 200 and Rs 40 per month. Plan B: admission Rs 80 and Rs 55 per month. Do not write the month when the plans become equal, and do not write any other answer on the figure.",
+      "stem": "In the figure, a coaching centre offers two fee plans. A parent wants the month in which both plans cost the same, using one variable for the number of months.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "Plan A’s admission is higher than Plan B’s admission by ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "120",
+          "method_hint": "Subtract the smaller admission charge from the larger one.",
+          "explanation": "Admission difference = 200 - 80 = 120.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "Plan A is cheaper than Plan B by ____ rupees each month.",
+          "answer_format": "integer",
+          "correct_answer": "15",
+          "method_hint": "Subtract the smaller monthly fee from the larger monthly fee.",
+          "explanation": "Monthly difference = 55 - 40 = 15.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The two plans cost the same after ____ months.",
+          "answer_format": "integer",
+          "correct_answer": "8",
+          "method_hint": "Set 40x + 200 equal to 55x + 80 and collect the variable terms on one side.",
+          "explanation": "40x + 200 = 55x + 80, so 120 = 15x and x = 8.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The equal cost of each plan after those months is ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "520",
+          "method_hint": "Substitute the number of months into either plan.",
+          "explanation": "Plan A cost = 40 x 8 + 200 = 520.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "After 10 months, Plan A is cheaper than Plan B by ____ rupees.",
+          "answer_format": "integer",
+          "correct_answer": "30",
+          "method_hint": "Find both 10-month costs and subtract.",
+          "explanation": "Plan A = 600 and Plan B = 630, so Plan A is cheaper by 30.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Calendar grid sum",
+      "topic": "Word Problems on Equations",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case4.png",
+      "figure_spec": "Draw a 2 by 2 calendar grid with blank cells. Write that the four dates add to 92. Note that a date on the right is 1 more than the date on its left, and a date below is 7 more than the date above it. Do not write the four dates on the figure.",
+      "stem": "In the figure, a student picked a 2 by 2 block from a month calendar and told only the sum of the four dates. The class must recover every date in that block with one variable.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "If the top-left date is a, the sum of the four dates is 4a + ____.",
+          "answer_format": "integer",
+          "correct_answer": "16",
+          "method_hint": "The other dates are a + 1, a + 7 and a + 8. Add those extra amounts.",
+          "explanation": "The extras are 1 + 7 + 8 = 16.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The top-left date is ____.",
+          "answer_format": "integer",
+          "correct_answer": "19",
+          "method_hint": "Use 4a + 16 = 92, then subtract 16 and divide by 4.",
+          "explanation": "4a + 16 = 92, so 4a = 76 and a = 19.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The top-right date is ____.",
+          "answer_format": "integer",
+          "correct_answer": "20",
+          "method_hint": "The date on the right is 1 more than the top-left date.",
+          "explanation": "Top-right date = 19 + 1 = 20.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The bottom-left date is ____.",
+          "answer_format": "integer",
+          "correct_answer": "26",
+          "method_hint": "The date below is 7 more than the date above it.",
+          "explanation": "Bottom-left date = 19 + 7 = 26.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The bottom-right date is ____.",
+          "answer_format": "integer",
+          "correct_answer": "27",
+          "method_hint": "The bottom-right date is 8 more than the top-left date.",
+          "explanation": "Bottom-right date = 19 + 8 = 27.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Two farm plots",
+      "topic": "Reducing to Simpler Forms",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case5.png",
+      "figure_spec": "Draw a farm split into Plot A and Plot B. Label Plot A as (x+3)/4 hectares and Plot B as (x-1)/2 hectares. Write total area 10 hectares and yield 8 quintals per hectare. Do not write the value of x or either plot area on the figure.",
+      "stem": "In the figure, a farmer’s land is split into two plots whose areas are written as fractional expressions in the same unknown. The farmer needs each plot area and the harvest from the whole farm.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The value of x is ____.",
+          "answer_format": "integer",
+          "correct_answer": "13",
+          "method_hint": "Add the two plot expressions, set the sum equal to 10, and multiply through by 4.",
+          "explanation": "(x+3)/4 + (x-1)/2 = 10. Multiplying by 4 gives x + 3 + 2x - 2 = 40, so 3x = 39 and x = 13.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The area of Plot A is ____ hectares.",
+          "answer_format": "integer",
+          "correct_answer": "4",
+          "method_hint": "Substitute the value of x into the Plot A expression.",
+          "explanation": "Plot A = (13 + 3) / 4 = 4.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The area of Plot B is ____ hectares.",
+          "answer_format": "integer",
+          "correct_answer": "6",
+          "method_hint": "Substitute the value of x into the Plot B expression.",
+          "explanation": "Plot B = (13 - 1) / 2 = 6.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "Plot A is ____ of the whole farm.",
+          "answer_format": "fraction",
+          "correct_answer": "2/5",
+          "method_hint": "Write the Plot A area over the total area and simplify the fraction.",
+          "explanation": "Plot A share = 4/10 = 2/5.",
+          "marks": 2
+        },
+        {
+          "label": "(v)",
+          "question": "The harvest from the whole farm is ____ quintals.",
+          "answer_format": "integer",
+          "correct_answer": "80",
+          "method_hint": "Multiply the total area by the yield marked on the figure.",
+          "explanation": "Harvest = 10 x 8 = 80.",
+          "marks": 2
+        }
+      ]
+    }
+  ]
+}
