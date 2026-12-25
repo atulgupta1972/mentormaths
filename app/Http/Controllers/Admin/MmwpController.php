@@ -151,6 +151,7 @@ class MmwpController extends Controller
             'json' => ['nullable', 'string', 'required_without:pack'],
             'pack' => ['nullable', 'file', 'mimes:zip', 'max:51200', 'required_without:json'],
             'test_number' => ['nullable', 'integer', 'min:1', 'max:999'],
+            'figures' => ['nullable', 'boolean'],
         ], [
             'json.required_without' => 'Paste the MMWP JSON, or upload a zip with cases.json and figure images.',
             'pack.required_without' => 'Paste the MMWP JSON, or upload a zip with cases.json and figure images.',
@@ -169,8 +170,11 @@ class MmwpController extends Controller
                 $tempDir = $parsed['temp_dir'];
             } else {
                 $cases = $this->mmwp->parseImport((string) ($validated['json'] ?? ''));
-                if ($this->mmwp->casesNeedFigures($cases)) {
-                    throw new \InvalidArgumentException('These cases need figures. Zip cases.json with case1.png, case2.png, … and upload the zip.');
+                $wantsFigures = $request->exists('figures') ? $request->boolean('figures') : null;
+                if ($wantsFigures === false) {
+                    $cases = $this->mmwp->withoutFigureRequirements($cases);
+                } elseif ($this->mmwp->casesNeedFigures($cases)) {
+                    throw new \InvalidArgumentException('This JSON asks for figures. Click No figures to save it without images, or zip cases.json with case1.png, case2.png, … and upload the zip.');
                 }
             }
             $saved = $this->mmwp->saveCases($cases, $chapter, $request->user()?->id, isset($validated['test_number']) ? (int) $validated['test_number'] : null);

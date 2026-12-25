@@ -51,6 +51,7 @@ const saveForm = useForm({
     json: '',
     pack: null,
     test_number: '',
+    figures: !!props.figures,
 });
 
 const splitForm = useForm({
@@ -130,7 +131,7 @@ const generatePrompt = () => {
     promptForm.total = total.value;
     promptForm.focus = focus.value;
     promptForm.figures = figures.value;
-    promptForm.post(route('admin.mmwp.prompt'), { preserveScroll: true });
+    promptForm.post(route('admin.mmwp.prompt'), { preserveScroll: true, preserveState: true });
 };
 
 const setFigures = (value) => {
@@ -144,8 +145,14 @@ const onZipPicked = (event) => {
     zipFile.value = event.target.files?.[0] || null;
 };
 
+watch(() => props.oldJson, (value) => {
+    if (value) {
+        jsonInput.value = value;
+    }
+});
+
 onMounted(() => {
-    if (!chapterId.value || props.pageError) {
+    if (!chapterId.value || props.pageError || props.oldJson) {
         return;
     }
 
@@ -174,6 +181,7 @@ const saveCases = () => {
     saveForm.syllabus_chapter_id = chapterId.value;
     saveForm.json = jsonInput.value;
     saveForm.pack = zipFile.value;
+    saveForm.figures = figures.value;
     saveForm.post(route('admin.mmwp.store'), {
         forceFormData: true,
         onSuccess: () => {
@@ -318,6 +326,9 @@ const grouped = computed(() => props.cases);
                     <p v-if="figures" class="mt-2 text-sm text-teal-900">
                         Copy the prompt, draw case1.png, case2.png, …, zip them with cases.json, then upload the zip below.
                     </p>
+                    <p v-else class="mt-2 text-sm text-slate-600">
+                        Paste the JSON below to save these cases without images.
+                    </p>
                 </div>
                 <PrimaryButton class="mt-3" :disabled="promptForm.processing || !chapterId" @click="generatePrompt">
                     {{ promptForm.processing ? 'Making prompt…' : 'Generate prompt' }}
@@ -361,21 +372,14 @@ const grouped = computed(() => props.cases);
                     <p v-else class="mt-1 text-xs text-teal-900">Choose the zip with cases.json and case1.png, case2.png, …</p>
                 </div>
                 <textarea
-                    v-if="!figures"
                     v-model="jsonInput"
                     rows="10"
                     class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
                     placeholder='{ "cases": [ ... ] }'
                 />
-                <details v-else class="mt-3">
-                    <summary class="cursor-pointer text-sm font-semibold text-slate-600">Or paste JSON only</summary>
-                    <textarea
-                        v-model="jsonInput"
-                        rows="8"
-                        class="mt-2 w-full rounded-md border-slate-300 font-mono text-xs"
-                        placeholder='{ "cases": [ ... ] }'
-                    />
-                </details>
+                <p v-if="figures" class="mt-1 text-xs text-slate-500">
+                    To save this JSON without images, click No figures, then save.
+                </p>
                 <div v-if="chapter" class="mt-3">
                     <InputLabel value="Save into" />
                     <select v-model="saveForm.test_number" class="mt-1 w-full rounded-md border-slate-300 text-sm sm:w-80">

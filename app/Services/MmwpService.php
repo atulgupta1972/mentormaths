@@ -334,6 +334,21 @@ PROMPT;
 
     /**
      * @param  list<array<string, mixed>>  $cases
+     * @return list<array<string, mixed>>
+     */
+    public function withoutFigureRequirements(array $cases): array
+    {
+        foreach ($cases as $index => $case) {
+            $cases[$index]['needs_diagram'] = false;
+            $cases[$index]['diagram_file'] = '';
+            $cases[$index]['diagram_source_path'] = null;
+        }
+
+        return $cases;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $cases
      * @return list<MmwpCase>
      */
     public function saveCases(array $cases, SyllabusChapter $chapter, ?int $userId, ?int $testNumber = null): array

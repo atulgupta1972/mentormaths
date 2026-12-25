@@ -1241,6 +1241,7 @@ class MmwpBankTest extends TestCase
             ->from(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
             ->post(route('admin.mmwp.store'), [
                 'syllabus_chapter_id' => $chapter->id,
+                'figures' => true,
                 'json' => json_encode([
                     'cases' => [[
                         'title' => 'Figure garden',
@@ -1267,9 +1268,58 @@ class MmwpBankTest extends TestCase
                 ]),
             ])
             ->assertRedirect()
-            ->assertSessionHas('error');
+            ->assertSessionHas('error')
+            ->assertSessionHasInput('json');
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('oldJson', fn ($json) => str_contains((string) $json, 'Figure garden')));
 
         $this->assertSame(0, MmwpCase::query()->where('title', 'Figure garden')->count());
+    }
+
+    public function test_no_figures_mode_saves_pasted_json_without_images(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'figures' => false,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'Text only Pythagoras case',
+                        'needs_diagram' => true,
+                        'diagram_file' => 'case1.png',
+                        'stem' => 'A right triangle has legs 6 cm and 8 cm.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'The hypotenuse is ____ cm.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '10',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'The perimeter is ____ cm.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '24',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionMissing('error');
+
+        $case = MmwpCase::query()->where('title', 'Text only Pythagoras case')->firstOrFail();
+        $this->assertNull($case->diagram_path);
     }
 
     public function test_admin_can_import_mmwp_zip_with_figures(): void
