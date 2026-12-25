@@ -27,7 +27,9 @@ use App\Services\ClassCoverageService;
 use App\Services\MmwpService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class MmwpBankTest extends TestCase
@@ -49,6 +51,18 @@ class MmwpBankTest extends TestCase
         $this->assertStringContainsString('exactly 5 MMWP cases', $prompt);
         $this->assertStringContainsString('____', $prompt);
         $this->assertStringContainsString('"cases"', $prompt);
+        $this->assertStringNotContainsString('case1.png', $prompt);
+    }
+
+    public function test_figure_prompt_asks_for_a_zip_of_case_images(): void
+    {
+        $prompt = app(MmwpService::class)->cursorPrompt(null, ['total' => 5, 'figures' => true]);
+
+        $this->assertStringContainsString('case1.png', $prompt);
+        $this->assertStringContainsString('case5.png', $prompt);
+        $this->assertStringContainsString('needs_diagram', $prompt);
+        $this->assertStringContainsString('figure_spec', $prompt);
+        $this->assertStringContainsString('upload the zip', $prompt);
     }
 
     public function test_admin_can_import_and_preview_a_case(): void
@@ -1201,6 +1215,113 @@ class MmwpBankTest extends TestCase
         $question = Question::query()->where('mmwp_part_id', $parts[1]->id)->firstOrFail();
         $this->assertSame('19', $question->blankAnswer()->value('correct_answer'));
         $this->assertSame('integer', $question->blankAnswer()->value('answer_format'));
+    }
+
+    public function test_pasted_json_with_figures_asks_for_a_zip(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $this->actingAs($admin)
+            ->from(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'json' => json_encode([
+                    'cases' => [[
+                        'title' => 'Figure garden',
+                        'needs_diagram' => true,
+                        'diagram_file' => 'case1.png',
+                        'stem' => 'In the figure, a garden is a parallelogram.',
+                        'parts' => [
+                            [
+                                'label' => '(i)',
+                                'question' => 'CD is ____ m.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '18',
+                                'marks' => 1,
+                            ],
+                            [
+                                'label' => '(ii)',
+                                'question' => 'BC is ____ m.',
+                                'answer_format' => 'integer',
+                                'correct_answer' => '11',
+                                'marks' => 1,
+                            ],
+                        ],
+                    ]],
+                ]),
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, MmwpCase::query()->where('title', 'Figure garden')->count());
+    }
+
+    public function test_admin_can_import_mmwp_zip_with_figures(): void
+    {
+        $this->withoutVite();
+        Storage::fake('public');
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+
+        $tempZip = sys_get_temp_dir().DIRECTORY_SEPARATOR.'mmwp-fig-'.uniqid('', true).'.zip';
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($tempZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+        $zip->addFromString('cases.json', json_encode([
+            'cases' => [[
+                'title' => 'Figure garden',
+                'topic' => 'Parallelogram properties',
+                'difficulty' => 'Easy',
+                'needs_diagram' => true,
+                'diagram_file' => 'case1.png',
+                'stem' => 'In the figure, a garden is parallelogram ABCD.',
+                'parts' => [
+                    [
+                        'label' => '(i)',
+                        'question' => 'CD is ____ m.',
+                        'answer_format' => 'integer',
+                        'correct_answer' => '18',
+                        'marks' => 1,
+                    ],
+                    [
+                        'label' => '(ii)',
+                        'question' => 'BC is ____ m.',
+                        'answer_format' => 'integer',
+                        'correct_answer' => '11',
+                        'marks' => 1,
+                    ],
+                ],
+            ]],
+        ], JSON_THROW_ON_ERROR));
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+        $this->assertNotFalse($png);
+        $zip->addFromString('case1.png', $png);
+        $zip->close();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mmwp.store'), [
+                'syllabus_chapter_id' => $chapter->id,
+                'pack' => new UploadedFile($tempZip, 'mmwp-figures.zip', 'application/zip', null, true),
+            ])
+            ->assertRedirect();
+
+        @unlink($tempZip);
+
+        $case = MmwpCase::query()->where('title', 'Figure garden')->firstOrFail();
+        $this->assertNotNull($case->diagram_path);
+        Storage::disk('public')->assertExists($case->diagram_path);
+
+        $part = $case->parts()->orderBy('sort_order')->firstOrFail();
+        $question = Question::query()->where('mmwp_part_id', $part->id)->firstOrFail();
+        $this->assertNotNull($question->diagram_path);
+        Storage::disk('public')->assertExists($question->diagram_path);
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.play', $case))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Student/Mmwp/Play')
+                ->where('case.diagram_url', $case->fresh()->diagram_url));
     }
 
     public function test_import_without_chapter_is_rejected(): void

@@ -20,6 +20,7 @@ const props = defineProps({
     promptChapterId: { type: [Number, String, null], default: null },
     targetCount: { type: [Number, String], default: 5 },
     focus: { type: String, default: '' },
+    figures: { type: Boolean, default: false },
     pageError: { type: String, default: null },
     oldJson: { type: String, default: '' },
     tests: { type: Array, default: () => [] },
@@ -32,7 +33,9 @@ const chapterId = ref(props.selectedChapterId ? String(props.selectedChapterId) 
 const statusFilter = ref('all');
 const total = ref(Number(props.targetCount) || 5);
 const focus = ref(props.focus || '');
+const figures = ref(!!props.figures);
 const jsonInput = ref(props.oldJson || '');
+const zipFile = ref(null);
 const copied = ref(false);
 const showCoverage = ref(!props.selectedChapterId);
 
@@ -40,11 +43,13 @@ const promptForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
     total: Number(props.targetCount) || 5,
     focus: props.focus || '',
+    figures: !!props.figures,
 });
 
 const saveForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
     json: '',
+    pack: null,
     test_number: '',
 });
 
@@ -120,7 +125,12 @@ const generatePrompt = () => {
     promptForm.syllabus_chapter_id = chapterId.value;
     promptForm.total = total.value;
     promptForm.focus = focus.value;
+    promptForm.figures = figures.value;
     promptForm.post(route('admin.mmwp.prompt'), { preserveScroll: true });
+};
+
+const onZipPicked = (event) => {
+    zipFile.value = event.target.files?.[0] || null;
 };
 
 onMounted(() => {
@@ -150,9 +160,13 @@ const saveCases = () => {
     }
     saveForm.syllabus_chapter_id = chapterId.value;
     saveForm.json = jsonInput.value;
+    saveForm.pack = zipFile.value;
     saveForm.post(route('admin.mmwp.store'), {
+        forceFormData: true,
         onSuccess: () => {
             jsonInput.value = '';
+            zipFile.value = null;
+            saveForm.pack = null;
             saveForm.test_number = '';
         },
     });
@@ -266,13 +280,19 @@ const grouped = computed(() => props.cases);
                         >
                     </div>
                 </div>
+                <label class="mt-3 flex items-start gap-2 text-sm text-slate-700">
+                    <input v-model="figures" type="checkbox" class="mt-0.5 rounded border-slate-300 text-teal-700">
+                    <span>These sums need figures. Generate a zip prompt, then upload cases.json with case1.png, case2.png, …</span>
+                </label>
                 <PrimaryButton class="mt-3" :disabled="promptForm.processing || !chapterId" @click="generatePrompt">
                     {{ promptForm.processing ? 'Making prompt…' : 'Generate prompt' }}
                 </PrimaryButton>
 
                 <div v-if="cursorPrompt" class="mt-4">
                     <div class="flex items-center justify-between gap-2">
-                        <p class="text-sm font-semibold text-slate-700">Copy this into the AI, then paste the JSON below.</p>
+                        <p class="text-sm font-semibold text-slate-700">
+                            {{ figures ? 'Copy this into the AI. Draw the figures, zip them with cases.json, then upload the zip below.' : 'Copy this into the AI, then paste the JSON below.' }}
+                        </p>
                         <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="copyPrompt">
                             {{ copied ? 'Copied' : 'Copy prompt' }}
                         </button>
@@ -291,12 +311,25 @@ const grouped = computed(() => props.cases);
 
             <section v-if="chapterId" class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">2. Import the JSON bank</h3>
+                <p class="mt-1 text-sm text-slate-600">
+                    Paste JSON for sums without figures. For figure sums, upload a zip with cases.json and case1.png, case2.png, …
+                </p>
                 <textarea
                     v-model="jsonInput"
                     rows="10"
                     class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
                     placeholder='{ "cases": [ ... ] }'
                 />
+                <div class="mt-3">
+                    <InputLabel value="Figure zip (optional)" />
+                    <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        class="mt-1 block w-full text-sm text-slate-700"
+                        @change="onZipPicked"
+                    >
+                    <p v-if="zipFile" class="mt-1 text-xs font-semibold text-teal-800">Ready: {{ zipFile.name }}</p>
+                </div>
                 <div v-if="chapter" class="mt-3">
                     <InputLabel value="Save into" />
                     <select v-model="saveForm.test_number" class="mt-1 w-full rounded-md border-slate-300 text-sm sm:w-80">
@@ -306,7 +339,7 @@ const grouped = computed(() => props.cases);
                         </option>
                     </select>
                 </div>
-                <PrimaryButton class="mt-3" :disabled="saveForm.processing || !jsonInput.trim() || !chapterId" @click="saveCases">
+                <PrimaryButton class="mt-3" :disabled="saveForm.processing || (!jsonInput.trim() && !zipFile) || !chapterId" @click="saveCases">
                     Save cases to this chapter
                 </PrimaryButton>
             </section>
@@ -513,6 +546,12 @@ const grouped = computed(() => props.cases);
                             </div>
                         </div>
                         <p v-if="item.stem" class="text-sm text-slate-700">{{ item.stem }}</p>
+                        <img
+                            v-if="item.diagram_url"
+                            :src="item.diagram_url"
+                            alt="Case figure"
+                            class="max-h-56 rounded-lg border border-slate-200 bg-white object-contain"
+                        >
                         <ul class="space-y-2 rounded-lg bg-slate-50 p-3">
                             <li v-for="part in item.parts || []" :key="part.id" class="text-sm text-slate-800">
                                 <p>

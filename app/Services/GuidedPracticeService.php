@@ -866,7 +866,7 @@ class GuidedPracticeService
             'total' => $groups->count(),
             'title' => $case?->title,
             'stem' => $case?->stem ?? $current->question->question_text,
-            'diagram_url' => $parts->first()->question->diagram_url,
+            'diagram_url' => $case?->diagram_url ?: $parts->first()->question->diagram_url,
             'parts' => $parts->map(function (GuidedAttemptQuestion $row) {
                 $question = $row->question;
                 $part = $question->mmwpPart;

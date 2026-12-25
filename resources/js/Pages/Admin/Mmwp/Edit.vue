@@ -94,6 +94,12 @@ const submit = () => {
                         <InputLabel value="Stem" />
                         <textarea v-model="form.stem" rows="4" class="mt-1 w-full rounded-md border-slate-300 text-sm" required />
                     </div>
+                    <img
+                        v-if="props.case.diagram_url"
+                        :src="props.case.diagram_url"
+                        alt="Case figure"
+                        class="max-h-64 rounded-lg border border-slate-200 bg-white object-contain"
+                    >
                 </section>
 
                 <section

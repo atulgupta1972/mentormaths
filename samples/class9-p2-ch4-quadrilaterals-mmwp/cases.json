@@ -1,0 +1,194 @@
+{
+  "cases": [
+    {
+      "title": "School parallelogram garden",
+      "topic": "Parallelogram properties",
+      "difficulty": "Easy",
+      "needs_diagram": true,
+      "diagram_file": "case1.png",
+      "figure_spec": "Draw parallelogram ABCD. Label AB = 18 m, AD = 11 m and angle DAB = 70 degrees. Mark opposite sides with matching arrows. Do not write the answers on the figure.",
+      "stem": "In the figure, the school garden is parallelogram ABCD. Side AB is 18 m, side AD is 11 m, and angle DAB is 70 degrees. The gardener wants the missing sides and the next angle before ordering fencing.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The length of CD is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "18",
+          "method_hint": "Opposite sides of a parallelogram are equal.",
+          "explanation": "CD is opposite AB, so CD = 18 m.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The length of BC is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "11",
+          "method_hint": "Opposite sides of a parallelogram are equal.",
+          "explanation": "BC is opposite AD, so BC = 11 m.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "Angle ABC is ____ degrees.",
+          "answer_format": "integer",
+          "correct_answer": "110",
+          "method_hint": "Adjacent angles of a parallelogram add to 180 degrees.",
+          "explanation": "Angle ABC + 70 = 180, so angle ABC = 110 degrees.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Courtyard midpoint path",
+      "topic": "Midpoints & medians in triangles/4-gons",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case2.png",
+      "figure_spec": "Draw triangle ABC. Mark D as the midpoint of AB and E as the midpoint of AC. Draw DE. Label DE = 9 m and AB = 16 m. Do not write the answers on the figure.",
+      "stem": "In the figure, a triangular courtyard ABC has a path DE joining the midpoints of AB and AC. The path DE is 9 m long and side AB is 16 m. The school wants the base and the half-side lengths before paving.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The length of BC is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "18",
+          "method_hint": "The segment joining the midpoints of two sides of a triangle is half the third side.",
+          "explanation": "DE = BC / 2, so BC = 2 x 9 = 18 m.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "DE is ____ to BC. (parallel/not parallel)",
+          "answer_format": "text",
+          "correct_answer": "parallel",
+          "method_hint": "Use the midpoint theorem.",
+          "explanation": "The midpoint theorem says DE is parallel to BC.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The length of AD is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "8",
+          "method_hint": "A midpoint divides a side into two equal parts.",
+          "explanation": "D is the midpoint of AB, so AD = 16 / 2 = 8 m.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Farm plot diagonals",
+      "topic": "Applications of parallelograms",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case3.png",
+      "figure_spec": "Draw parallelogram PQRS. Draw diagonals PR and QS meeting at O. Label PO = 7 m, QO = 5 m and PQ = 8 m. Do not write the answers on the figure.",
+      "stem": "In the figure, a farm plot is parallelogram PQRS. The diagonals meet at O. PO is 7 m, QO is 5 m and side PQ is 8 m. The farmer needs the remaining half-diagonals and the length of diagonal PR before laying a fence along one diagonal.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The length of RO is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "7",
+          "method_hint": "The diagonals of a parallelogram bisect each other.",
+          "explanation": "O is the midpoint of PR, so RO = PO = 7 m.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The length of SO is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "5",
+          "method_hint": "The diagonals of a parallelogram bisect each other.",
+          "explanation": "O is the midpoint of QS, so SO = QO = 5 m.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The length of diagonal PR is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "14",
+          "method_hint": "A diagonal is twice the half measured from the intersection point.",
+          "explanation": "PR = PO + RO = 7 + 7 = 14 m.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Midpoints of a park plot",
+      "topic": "Midpoints & medians in triangles/4-gons",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case4.png",
+      "figure_spec": "Draw quadrilateral ABCD. Mark P, Q, R and S as the midpoints of AB, BC, CD and DA. Join PQRS. Label PQ = 6 cm and QR = 8 cm. Do not write the answers on the figure.",
+      "stem": "In the figure, a park plot is quadrilateral ABCD. The midpoints of the sides are P, Q, R and S, and they are joined to form PQRS. PQ is 6 cm and QR is 8 cm on the plan. The designer needs the remaining sides and the perimeter of PQRS.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The length of RS is ____ cm.",
+          "answer_format": "integer",
+          "correct_answer": "6",
+          "method_hint": "The figure formed by joining the midpoints of a quadrilateral is a parallelogram.",
+          "explanation": "PQRS is a parallelogram, so RS = PQ = 6 cm.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The length of SP is ____ cm.",
+          "answer_format": "integer",
+          "correct_answer": "8",
+          "method_hint": "Opposite sides of a parallelogram are equal.",
+          "explanation": "SP is opposite QR, so SP = 8 cm.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The perimeter of PQRS is ____ cm.",
+          "answer_format": "integer",
+          "correct_answer": "28",
+          "method_hint": "Add the four sides of the parallelogram.",
+          "explanation": "Perimeter = 6 + 8 + 6 + 8 = 28 cm.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Rhombus floor tile",
+      "topic": "Applications of parallelograms",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case5.png",
+      "figure_spec": "Draw rhombus ABCD. Draw diagonals AC and BD crossing at right angles. Label AC = 16 cm and BD = 12 cm. Do not write the answers on the figure.",
+      "stem": "In the figure, a decorative floor tile is rhombus ABCD. Diagonal AC is 16 cm and diagonal BD is 12 cm. The diagonals of a rhombus bisect each other at right angles. The tiler needs the half-diagonal, the side length and the area of one tile.",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "Half of diagonal AC is ____ cm.",
+          "answer_format": "integer",
+          "correct_answer": "8",
+          "method_hint": "The diagonals of a rhombus bisect each other.",
+          "explanation": "Half of AC = 16 / 2 = 8 cm.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "Each side of the rhombus is ____ cm.",
+          "answer_format": "integer",
+          "correct_answer": "10",
+          "method_hint": "Use Pythagoras on the right triangle formed by the half-diagonals.",
+          "explanation": "Half-diagonals are 8 cm and 6 cm. Side = sqrt(8^2 + 6^2) = sqrt(64 + 36) = sqrt(100) = 10 cm.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The area of the tile is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "96",
+          "method_hint": "Area of a rhombus is half the product of the diagonals.",
+          "explanation": "Area = (16 x 12) / 2 = 96 cm2.",
+          "marks": 2
+        }
+      ]
+    }
+  ]
+}

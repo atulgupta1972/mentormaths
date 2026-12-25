@@ -73,6 +73,7 @@ class MmwpController extends Controller
                     'title' => $case->title,
                     'topic' => $case->topic,
                     'stem' => $case->stem,
+                    'diagram_url' => $case->diagram_url,
                     'class_label' => $case->class_label,
                     'chapter_label' => $case->chapter_label,
                     'difficulty' => $case->difficulty,
@@ -107,6 +108,7 @@ class MmwpController extends Controller
             'promptChapterId' => session('mmwp_prompt_chapter_id'),
             'targetCount' => session('mmwp_target_count', 5),
             'focus' => session('mmwp_focus', ''),
+            'figures' => (bool) session('mmwp_figures', false),
             'pageError' => session('error'),
             'oldJson' => (string) old('json', ''),
         ]);
@@ -118,13 +120,16 @@ class MmwpController extends Controller
             'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
             'total' => ['nullable', 'integer', 'min:1', 'max:12'],
             'focus' => ['nullable', 'string', 'max:500'],
+            'figures' => ['nullable', 'boolean'],
         ]);
 
         $chapter = SyllabusChapter::query()->findOrFail($validated['syllabus_chapter_id']);
+        $figures = $request->boolean('figures');
 
         $prompt = $this->mmwp->cursorPrompt($chapter, [
             'total' => (int) ($validated['total'] ?? 5),
             'focus' => $validated['focus'] ?? '',
+            'figures' => $figures,
         ]);
 
         return redirect()
@@ -132,23 +137,39 @@ class MmwpController extends Controller
             ->with('mmwp_cursor_prompt', $prompt)
             ->with('mmwp_prompt_chapter_id', $chapter->id)
             ->with('mmwp_target_count', (int) ($validated['total'] ?? 5))
-            ->with('mmwp_focus', $validated['focus'] ?? '');
+            ->with('mmwp_focus', $validated['focus'] ?? '')
+            ->with('mmwp_figures', $figures);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'syllabus_chapter_id' => ['required', 'exists:syllabus_chapters,id'],
-            'json' => ['required', 'string'],
+            'json' => ['nullable', 'string', 'required_without:pack'],
+            'pack' => ['nullable', 'file', 'mimes:zip', 'max:51200', 'required_without:json'],
             'test_number' => ['nullable', 'integer', 'min:1', 'max:999'],
+        ], [
+            'json.required_without' => 'Paste the MMWP JSON, or upload a zip with cases.json and figure images.',
+            'pack.required_without' => 'Paste the MMWP JSON, or upload a zip with cases.json and figure images.',
+            'pack.mimes' => 'Upload a .zip file (cases.json + PNG/JPG figures).',
         ]);
 
         $chapter = SyllabusChapter::query()
             ->with(['syllabusVersion.gradeLevel'])
             ->findOrFail($validated['syllabus_chapter_id']);
 
+        $tempDir = null;
         try {
-            $cases = $this->mmwp->parseImport($validated['json']);
+            if ($request->hasFile('pack')) {
+                $parsed = $this->mmwp->parseZip($request->file('pack'));
+                $cases = $parsed['cases'];
+                $tempDir = $parsed['temp_dir'];
+            } else {
+                $cases = $this->mmwp->parseImport((string) ($validated['json'] ?? ''));
+                if ($this->mmwp->casesNeedFigures($cases)) {
+                    throw new \InvalidArgumentException('These cases need figures. Zip cases.json with case1.png, case2.png, … and upload the zip.');
+                }
+            }
             $saved = $this->mmwp->saveCases($cases, $chapter, $request->user()?->id, isset($validated['test_number']) ? (int) $validated['test_number'] : null);
         } catch (\InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
@@ -156,6 +177,8 @@ class MmwpController extends Controller
             report($e);
 
             return back()->withInput()->with('error', 'Could not save these MMWP cases. '.$e->getMessage());
+        } finally {
+            $this->mmwp->cleanupTempDir($tempDir);
         }
 
         $class = $chapter->syllabusVersion?->gradeLevel?->name ?: 'the class';

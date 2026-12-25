@@ -107,6 +107,12 @@ const checkAll = async () => {
                 <p class="mt-2 text-base leading-relaxed text-slate-900">
                     {{ props.case.stem }}
                 </p>
+                <img
+                    v-if="props.case.diagram_url"
+                    :src="props.case.diagram_url"
+                    alt="Case figure"
+                    class="mt-3 max-h-80 w-full rounded-lg border border-teal-200 bg-white object-contain"
+                >
                 <p class="mt-3 text-sm font-semibold text-teal-950">
                     Based on the above information, fill every blank.
                 </p>

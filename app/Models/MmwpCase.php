@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Storage;
 
 class MmwpCase extends Model
 {
@@ -21,11 +23,16 @@ class MmwpCase extends Model
         'topic',
         'title',
         'stem',
+        'diagram_path',
         'difficulty',
         'status',
         'sort_order',
         'test_number',
         'created_by',
+    ];
+
+    protected $appends = [
+        'diagram_url',
     ];
 
     protected function casts(): array
@@ -34,6 +41,22 @@ class MmwpCase extends Model
             'sort_order' => 'integer',
             'test_number' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::deleting(function (MmwpCase $case) {
+            if ($case->diagram_path) {
+                Storage::disk('public')->delete($case->diagram_path);
+            }
+        });
+    }
+
+    protected function diagramUrl(): Attribute
+    {
+        return Attribute::get(fn () => $this->diagram_path
+            ? Storage::disk('public')->url($this->diagram_path)
+            : null);
     }
 
     public function parts(): HasMany

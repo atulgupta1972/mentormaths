@@ -24,27 +24,35 @@ use App\Support\QuestionBankPurpose;
 use App\Support\QuestionMethodHint;
 use App\Support\WorksheetDeliveryMode;
 use App\Support\WorksheetPurpose;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Throwable;
+use ZipArchive;
 
 class MmwpService
 {
     public const WORKSHEET_NOTES = 'mmwp';
 
-    public function __construct(private AnswerValidationService $answers) {}
+    public function __construct(
+        private AnswerValidationService $answers,
+        private QuestionDiagramService $diagrams,
+    ) {}
 
     /**
-     * @param  array{total?: int, focus?: string, class_label?: string, chapter_label?: string}  $options
+     * @param  array{total?: int, focus?: string, figures?: bool, class_label?: string, chapter_label?: string}  $options
      */
     public function cursorPrompt(?SyllabusChapter $chapter, array $options = []): string
     {
         $total = max(1, min(12, (int) ($options['total'] ?? 5)));
         $focus = trim((string) ($options['focus'] ?? ''));
+        $figures = (bool) ($options['figures'] ?? false);
         $chapter?->loadMissing(['topics', 'syllabusVersion.board', 'syllabusVersion.gradeLevel', 'syllabusVersion.academicYear']);
 
         $version = $chapter?->syllabusVersion;
@@ -58,6 +66,18 @@ class MmwpService
             ? '- Prefer these chapter topics when tagging: '.implode('; ', $topics)
             : '- Tag each case with a short topic from the chapter';
         $focusLine = $focus !== '' ? "\n- Extra focus from the teacher: {$focus}" : '';
+        $stemRule = $figures
+            ? '- Stem is a short real-life paragraph (shop, school, travel, farm, festival, sports, kitchen, bank). Each case MUST use a figure. Start the stem with "In the figure," and describe only the real-life setting; the labelled lengths and angles stay on the figure.'
+            : '- Stem is a short real-life paragraph (shop, school, travel, farm, festival, sports, kitchen, bank). No diagram required.';
+        $figureRules = $figures ? $this->figurePromptBlock($total) : '';
+        $figureJson = $figures
+            ? <<<'JSON'
+
+      "needs_diagram": true,
+      "diagram_file": "case1.png",
+      "figure_spec": "Draw parallelogram ABCD. Label AB = 18 m, AD = 11 m, angle A = 70 degrees. Do not write the answers on the figure.",
+JSON
+            : '';
 
         return <<<PROMPT
 You are writing MentorMaths Word Problems (MMWP) — school-exam case studies, not one-line drills.
@@ -75,7 +95,7 @@ Context:
 {$topicLine}{$focusLine}
 
 CASE RULES:
-- Stem is a short real-life paragraph (shop, school, travel, farm, festival, sports, kitchen, bank). No diagram required.
+{$stemRule}
 - After the stem, write "Based on the above information:" then parts (i), (ii), (iii). Part (iii) may be one blank, not an OR pair.
 - Every part MUST contain exactly one blank shown as ____
 - The student fills the blank; they do not write a paragraph.
@@ -85,6 +105,7 @@ CASE RULES:
 - Mix difficulty: at least one Easy, two Medium, and two Hard when total is 5.
 - Numbers must be consistent. Recalculate every answer.
 - Do not copy a published school paper word-for-word. Make a fresh situation.
+{$figureRules}
 
 ANSWER RULES:
 - answer_format is integer, decimal, fraction, or text
@@ -100,7 +121,7 @@ JSON format:
     {
       "title": "Short case title",
       "topic": "Chapter topic",
-      "difficulty": "Medium",
+      "difficulty": "Medium",{$figureJson}
       "stem": "A real-life paragraph with the given data.",
       "parts": [
         {
@@ -116,6 +137,20 @@ JSON format:
     }
   ]
 }
+PROMPT;
+    }
+
+    private function figurePromptBlock(int $total): string
+    {
+        $last = 'case'.$total.'.png';
+
+        return <<<PROMPT
+
+FIGURE / ZIP RULES:
+- Every case needs a figure. Set "needs_diagram": true and "diagram_file": "caseN.png" (case 1 is case1.png, case 2 is case2.png, … last is {$last}).
+- Add "figure_spec": exact drawing instructions — shape, vertex letters, labelled lengths and angles, parallel marks. Do not write the answers on the figure.
+- Questions may say "In the figure" and must still contain exactly one ____ blank.
+- After the JSON is ready: draw each PNG from figure_spec, put cases.json plus case1.png … {$last} in one folder, zip that folder, then upload the zip on the MMWP page. Do not paste JSON alone for figure sums.
 PROMPT;
     }
 
@@ -199,16 +234,102 @@ PROMPT;
                 ];
             }
 
+            $needsDiagram = filter_var($case['needs_diagram'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                || trim((string) ($case['diagram_file'] ?? '')) !== '';
+
             $cases[] = [
                 'title' => mb_substr($title, 0, 255),
                 'topic' => mb_substr(trim((string) ($case['topic'] ?? '')), 0, 255),
                 'difficulty' => mb_substr(trim((string) ($case['difficulty'] ?? 'Medium')) ?: 'Medium', 0, 20),
                 'stem' => $stem,
+                'needs_diagram' => $needsDiagram,
+                'diagram_file' => mb_substr(trim((string) ($case['diagram_file'] ?? '')), 0, 120),
+                'diagram_source_path' => null,
                 'parts' => $cleanParts,
             ];
         }
 
         return $cases;
+    }
+
+    /**
+     * @return array{cases: list<array<string, mixed>>, temp_dir: string}
+     */
+    public function parseZip(UploadedFile $zip): array
+    {
+        if (! class_exists(ZipArchive::class)) {
+            throw new InvalidArgumentException('Zip support is not enabled on this server.');
+        }
+
+        $tempDir = storage_path('app/temp/mmwp-import-'.Str::uuid());
+        File::ensureDirectoryExists($tempDir);
+
+        $archive = new ZipArchive;
+        $opened = $archive->open($zip->getRealPath());
+        if ($opened !== true) {
+            $this->cleanupTempDir($tempDir);
+            throw new InvalidArgumentException('Could not open the zip file.');
+        }
+        if (! $archive->extractTo($tempDir)) {
+            $archive->close();
+            $this->cleanupTempDir($tempDir);
+            throw new InvalidArgumentException('Could not extract the zip file.');
+        }
+        $archive->close();
+
+        try {
+            $jsonPath = $this->findCasesJson($tempDir);
+            if ($jsonPath === null) {
+                throw new InvalidArgumentException('Zip must contain cases.json (or any .json file with a "cases" array).');
+            }
+            $json = file_get_contents($jsonPath);
+            if ($json === false) {
+                throw new InvalidArgumentException('Could not read JSON from the zip file.');
+            }
+
+            $cases = $this->parseImport($json);
+            $images = $this->collectZipImages($tempDir);
+
+            foreach ($cases as $index => $case) {
+                $path = $this->resolveCaseDiagram($case, $index, $images);
+                $needs = (bool) ($case['needs_diagram'] ?? false) || $path !== null;
+                if ($needs && $path === null) {
+                    $name = $case['diagram_file'] !== '' ? $case['diagram_file'] : 'case'.($index + 1).'.png';
+                    throw new InvalidArgumentException('Case '.($index + 1).' needs figure '.$name.' in the zip.');
+                }
+                $cases[$index]['needs_diagram'] = $needs;
+                $cases[$index]['diagram_source_path'] = $path;
+            }
+
+            return [
+                'cases' => $cases,
+                'temp_dir' => $tempDir,
+            ];
+        } catch (Throwable $e) {
+            $this->cleanupTempDir($tempDir);
+            throw $e;
+        }
+    }
+
+    public function cleanupTempDir(?string $directory): void
+    {
+        if (is_string($directory) && $directory !== '' && is_dir($directory)) {
+            File::deleteDirectory($directory);
+        }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $cases
+     */
+    public function casesNeedFigures(array $cases): bool
+    {
+        foreach ($cases as $case) {
+            if (! empty($case['needs_diagram'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -254,6 +375,10 @@ PROMPT;
                     ]);
                 }
 
+                if (! empty($case['diagram_source_path']) && is_file((string) $case['diagram_source_path'])) {
+                    $this->attachCaseDiagram($row, (string) $case['diagram_source_path']);
+                }
+
                 $saved[] = $row->load('parts');
             }
 
@@ -275,6 +400,7 @@ PROMPT;
             'title' => $case->title,
             'topic' => $case->topic,
             'stem' => $case->stem,
+            'diagram_url' => $case->diagram_url,
             'difficulty' => $case->difficulty,
             'class_label' => $case->class_label,
             'chapter_label' => $case->chapter_label,
@@ -706,6 +832,8 @@ PROMPT;
                         ],
                     );
 
+                    $this->syncQuestionDiagram($question, $case);
+
                     $keptQuestionIds[] = $question->id;
                     $worksheet->questions()->syncWithoutDetaching([
                         $question->id => ['sort_order' => $sort],
@@ -807,6 +935,9 @@ PROMPT;
                     return false;
                 }
                 if ((string) ($question->blankAnswer?->answer_format ?? '') !== (string) $part->answer_format) {
+                    return false;
+                }
+                if ($this->diagramStamp($case->diagram_path) !== $this->diagramStamp($question->diagram_path)) {
                     return false;
                 }
             }
@@ -1232,6 +1363,7 @@ PROMPT;
                 'title' => $case->title,
                 'topic' => $case->topic,
                 'stem' => $case->stem,
+                'diagram_url' => $case->diagram_url,
                 'difficulty' => $case->difficulty,
                 'class_label' => $case->class_label,
                 'chapter_label' => $case->chapter_label,
@@ -1342,6 +1474,133 @@ PROMPT;
         $text = str_replace([' ', '×', '⋅'], ['', '*', '*'], $text);
 
         return $text;
+    }
+
+    private function attachCaseDiagram(MmwpCase $case, string $sourcePath): void
+    {
+        if ($case->diagram_path) {
+            Storage::disk('public')->delete($case->diagram_path);
+        }
+
+        $extension = strtolower(pathinfo($sourcePath, PATHINFO_EXTENSION) ?: 'png');
+        $destination = 'mmwp-diagrams/'.$case->id.'/'.Str::uuid()->toString().'.'.$extension;
+        $contents = file_get_contents($sourcePath);
+        if ($contents === false) {
+            throw new InvalidArgumentException('Could not read figure file for '.$case->title.'.');
+        }
+
+        Storage::disk('public')->put($destination, $contents);
+        $case->update(['diagram_path' => $destination]);
+    }
+
+    private function syncQuestionDiagram(Question $question, MmwpCase $case): void
+    {
+        if (! filled($case->diagram_path)) {
+            if ($question->diagram_path) {
+                $this->diagrams->deleteForQuestion($question);
+            }
+
+            return;
+        }
+
+        $source = Storage::disk('public')->path($case->diagram_path);
+        if (is_file($source)) {
+            $this->diagrams->attachFromPath($question, $source);
+        }
+    }
+
+    private function diagramStamp(?string $path): string
+    {
+        if (! filled($path) || ! Storage::disk('public')->exists($path)) {
+            return '';
+        }
+
+        $full = Storage::disk('public')->path($path);
+        $hash = is_file($full) ? md5_file($full) : false;
+
+        return is_string($hash) ? $hash : '';
+    }
+
+    private function findCasesJson(string $directory): ?string
+    {
+        $preferred = [
+            $directory.DIRECTORY_SEPARATOR.'cases.json',
+            $directory.DIRECTORY_SEPARATOR.'mmwp.json',
+        ];
+        foreach ($preferred as $path) {
+            if (is_file($path)) {
+                return $path;
+            }
+        }
+
+        $jsonFiles = [];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($iterator as $file) {
+            if ($file->isFile() && strtolower($file->getExtension()) === 'json') {
+                $jsonFiles[] = $file->getPathname();
+            }
+        }
+        if ($jsonFiles === []) {
+            return null;
+        }
+
+        usort($jsonFiles, fn (string $a, string $b) => strlen($a) <=> strlen($b));
+
+        return $jsonFiles[0];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function collectZipImages(string $directory): array
+    {
+        $images = [];
+        $allowed = ['jpg', 'jpeg', 'png', 'webp'];
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($iterator as $file) {
+            if (! $file->isFile()) {
+                continue;
+            }
+            if (! in_array(strtolower($file->getExtension()), $allowed, true)) {
+                continue;
+            }
+            $images[strtolower($file->getBasename())] = $file->getPathname();
+        }
+
+        return $images;
+    }
+
+    /**
+     * @param  array<string, mixed>  $case
+     * @param  array<string, string>  $images
+     */
+    private function resolveCaseDiagram(array $case, int $index, array $images): ?string
+    {
+        $candidates = [];
+        $diagramFile = trim((string) ($case['diagram_file'] ?? ''));
+        if ($diagramFile !== '') {
+            $candidates[] = basename($diagramFile);
+        }
+        $n = $index + 1;
+        $candidates[] = 'case'.$n.'.png';
+        $candidates[] = 'case'.$n.'.jpg';
+        $candidates[] = 'case'.$n.'.jpeg';
+        $candidates[] = 'case'.$n.'.webp';
+        $candidates[] = 'q'.$n.'.png';
+        $candidates[] = 'q'.$n.'.jpg';
+
+        foreach ($candidates as $candidate) {
+            $key = strtolower($candidate);
+            if (isset($images[$key])) {
+                return $images[$key];
+            }
+        }
+
+        return null;
     }
 
     private function uniqueSlug(string $title): string
