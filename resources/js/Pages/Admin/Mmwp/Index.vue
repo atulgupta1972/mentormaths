@@ -3,7 +3,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
 const props = defineProps({
     cases: { type: Array, default: () => [] },
@@ -17,6 +17,7 @@ const props = defineProps({
     showUnlinked: { type: Boolean, default: false },
     chapter: { type: Object, default: null },
     cursorPrompt: { type: String, default: null },
+    promptChapterId: { type: [Number, String, null], default: null },
     targetCount: { type: [Number, String], default: 5 },
     focus: { type: String, default: '' },
     pageError: { type: String, default: null },
@@ -33,6 +34,7 @@ const total = ref(Number(props.targetCount) || 5);
 const focus = ref(props.focus || '');
 const jsonInput = ref(props.oldJson || '');
 const copied = ref(false);
+const showCoverage = ref(!props.selectedChapterId);
 
 const promptForm = useForm({
     syllabus_chapter_id: props.selectedChapterId || '',
@@ -82,7 +84,9 @@ const applyFilters = (next = {}) => {
         query.unlinked = 1;
     }
 
-    router.get(route('admin.mmwp.index'), query, { preserveScroll: true });
+    router.get(route('admin.mmwp.index'), query, {
+        preserveScroll: !query.syllabus_chapter_id,
+    });
 };
 
 const showUnlinkedCases = () => {
@@ -116,8 +120,18 @@ const generatePrompt = () => {
     promptForm.syllabus_chapter_id = chapterId.value;
     promptForm.total = total.value;
     promptForm.focus = focus.value;
-    promptForm.post(route('admin.mmwp.prompt'));
+    promptForm.post(route('admin.mmwp.prompt'), { preserveScroll: true });
 };
+
+onMounted(() => {
+    if (
+        chapterId.value
+        && !props.pageError
+        && String(props.promptChapterId || '') !== String(chapterId.value)
+    ) {
+        generatePrompt();
+    }
+});
 
 const copyPrompt = async () => {
     if (!props.cursorPrompt) {
@@ -186,7 +200,7 @@ const grouped = computed(() => props.cases);
             <div>
                 <h2 class="text-xl font-semibold text-gray-800">MMWP — MentorMaths Word Problems</h2>
                 <p class="mt-1 text-sm text-gray-600">
-                    Choose board, class, then chapter. The dashboard shows which chapters already have word problems and which are still pending.
+                    Choose a chapter. The prompt and JSON import stay at the top so you do not need to scroll.
                 </p>
             </div>
         </template>
@@ -232,107 +246,10 @@ const grouped = computed(() => props.cases);
                 </div>
             </section>
 
-            <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
-                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2">
-                    <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
-                        Dashboard · chapter coverage
-                    </h3>
-                    <p class="text-xs font-semibold text-slate-600">
-                        {{ dashboard.done_count || 0 }} done · {{ dashboard.pending_count || 0 }} pending
-                    </p>
-                </div>
-                <p v-if="dashboard.unlinked_count" class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950">
-                    <span>
-                        {{ dashboard.unlinked_count }} starter case{{ dashboard.unlinked_count === 1 ? '' : 's' }} still unlinked to a syllabus chapter.
-                        These are the original Class 4 bank.
-                    </span>
-                    <button type="button" class="font-semibold text-teal-800 hover:underline" @click="showUnlinkedCases">
-                        Show these {{ dashboard.unlinked_count }}
-                    </button>
-                </p>
-
-                <div v-if="!gradeId" class="px-4 py-3">
-                    <p v-if="!(dashboard.class_rows || []).length" class="text-sm text-slate-500">
-                        Choose a board, then a class, to see chapter-wise done and pending status.
-                    </p>
-                    <table v-else class="w-full text-left text-sm">
-                        <thead>
-                            <tr class="text-xs uppercase tracking-wide text-slate-500">
-                                <th class="py-2 pr-3">Class</th>
-                                <th class="py-2 pr-3">Done</th>
-                                <th class="py-2 pr-3">Pending</th>
-                                <th class="py-2 pr-3">Cases</th>
-                                <th class="py-2"></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="row in dashboard.class_rows" :key="`${row.board_id}-${row.grade_level_id}`" class="border-t border-slate-100">
-                                <td class="py-2 pr-3 font-semibold text-slate-900">{{ row.board_code }} · {{ row.class_label }}</td>
-                                <td class="py-2 pr-3 text-emerald-800">{{ row.done_count }}</td>
-                                <td class="py-2 pr-3 text-amber-800">{{ row.pending_count }}</td>
-                                <td class="py-2 pr-3">{{ row.cases_count }}</td>
-                                <td class="py-2 text-right">
-                                    <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openClass(row)">
-                                        Open class
-                                    </button>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div v-else>
-                    <div class="flex flex-wrap gap-2 px-4 py-3">
-                        <button
-                            v-for="item in [{ id: 'all', label: 'All' }, { id: 'done', label: 'Done' }, { id: 'pending', label: 'Pending' }]"
-                            :key="item.id"
-                            type="button"
-                            class="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset"
-                            :class="statusFilter === item.id ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-slate-700 ring-slate-300'"
-                            @click="statusFilter = item.id"
-                        >
-                            {{ item.label }}
-                        </button>
-                    </div>
-                    <p v-if="!visibleChapters.length" class="px-4 pb-4 text-sm text-slate-500">
-                        No chapters match this filter.
-                    </p>
-                    <ul v-else class="divide-y divide-slate-100">
-                        <li
-                            v-for="row in visibleChapters"
-                            :key="row.id"
-                            class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
-                            :class="String(row.id) === chapterId ? 'bg-teal-50' : ''"
-                        >
-                            <div>
-                                <p class="text-sm font-semibold text-slate-900">{{ row.chapter_label }}</p>
-                                <p class="text-xs text-slate-500">
-                                    {{ row.cases_count }} case{{ row.cases_count === 1 ? '' : 's' }}
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-3">
-                                <span
-                                    class="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
-                                    :class="row.status === 'done' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'"
-                                >
-                                    {{ row.status === 'done' ? 'Done' : 'Pending' }}
-                                </span>
-                                <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openChapter(row.id)">
-                                    {{ row.status === 'done' ? 'Open chapter' : 'Generate' }}
-                                </button>
-                            </div>
-                        </li>
-                    </ul>
-                </div>
-            </section>
-
-            <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+            <section v-if="chapterId" class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-teal-200">
                 <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">1. Make the AI prompt</h3>
                 <p v-if="chapter" class="mt-1 text-sm font-semibold text-teal-900">
                     Saving against {{ chapter.label }}
-                </p>
-                <p v-else class="mt-1 text-sm text-slate-500">
-                    Choose a chapter above before generating or saving.
                 </p>
                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
                     <div>
@@ -350,7 +267,7 @@ const grouped = computed(() => props.cases);
                     </div>
                 </div>
                 <PrimaryButton class="mt-3" :disabled="promptForm.processing || !chapterId" @click="generatePrompt">
-                    Generate prompt
+                    {{ promptForm.processing ? 'Making prompt…' : 'Generate prompt' }}
                 </PrimaryButton>
 
                 <div v-if="cursorPrompt" class="mt-4">
@@ -367,9 +284,12 @@ const grouped = computed(() => props.cases);
                         class="mt-2 w-full rounded-md border-slate-300 font-mono text-xs"
                     />
                 </div>
+                <p v-else class="mt-3 text-sm text-slate-500">
+                    The prompt for this chapter will appear here.
+                </p>
             </section>
 
-            <section class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+            <section v-if="chapterId" class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">2. Import the JSON bank</h3>
                 <textarea
                     v-model="jsonInput"
@@ -413,6 +333,116 @@ const grouped = computed(() => props.cases);
                     >
                         Split
                     </button>
+                </div>
+            </section>
+
+            <p v-if="!chapterId" class="rounded-xl bg-white p-4 text-sm text-slate-600 shadow-sm ring-1 ring-slate-200">
+                Choose a chapter above. The AI prompt and JSON import will open at the top of this page.
+            </p>
+
+            <section class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2">
+                    <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">
+                        Dashboard · chapter coverage
+                    </h3>
+                    <button
+                        v-if="chapterId"
+                        type="button"
+                        class="text-xs font-semibold text-teal-800 hover:underline"
+                        @click="showCoverage = !showCoverage"
+                    >
+                        {{ showCoverage ? 'Hide chapter list' : 'Show chapter list' }}
+                    </button>
+                    <p class="text-xs font-semibold text-slate-600">
+                        {{ dashboard.done_count || 0 }} done · {{ dashboard.pending_count || 0 }} pending
+                    </p>
+                </div>
+                <p v-if="dashboard.unlinked_count" class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-950">
+                    <span>
+                        {{ dashboard.unlinked_count }} starter case{{ dashboard.unlinked_count === 1 ? '' : 's' }} still unlinked to a syllabus chapter.
+                        These are the original Class 4 bank.
+                    </span>
+                    <button type="button" class="font-semibold text-teal-800 hover:underline" @click="showUnlinkedCases">
+                        Show these {{ dashboard.unlinked_count }}
+                    </button>
+                </p>
+
+                <div v-if="chapterId && !showCoverage" class="px-4 py-3 text-sm text-slate-500">
+                    Chapter list is hidden so the prompt stays at the top.
+                </div>
+
+                <div v-else-if="!gradeId" class="px-4 py-3">
+                    <p v-if="!(dashboard.class_rows || []).length" class="text-sm text-slate-500">
+                        Choose a board, then a class, to see chapter-wise done and pending status.
+                    </p>
+                    <table v-else class="w-full text-left text-sm">
+                        <thead>
+                            <tr class="text-xs uppercase tracking-wide text-slate-500">
+                                <th class="py-2 pr-3">Class</th>
+                                <th class="py-2 pr-3">Done</th>
+                                <th class="py-2 pr-3">Pending</th>
+                                <th class="py-2 pr-3">Cases</th>
+                                <th class="py-2"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="row in dashboard.class_rows" :key="`${row.board_id}-${row.grade_level_id}`" class="border-t border-slate-100">
+                                <td class="py-2 pr-3 font-semibold text-slate-900">{{ row.board_code }} · {{ row.class_label }}</td>
+                                <td class="py-2 pr-3 text-emerald-800">{{ row.done_count }}</td>
+                                <td class="py-2 pr-3 text-amber-800">{{ row.pending_count }}</td>
+                                <td class="py-2 pr-3">{{ row.cases_count }}</td>
+                                <td class="py-2 text-right">
+                                    <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openClass(row)">
+                                        Open class
+                                    </button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div v-else-if="showCoverage || !chapterId">
+                    <div class="flex flex-wrap gap-2 px-4 py-3">
+                        <button
+                            v-for="item in [{ id: 'all', label: 'All' }, { id: 'done', label: 'Done' }, { id: 'pending', label: 'Pending' }]"
+                            :key="item.id"
+                            type="button"
+                            class="rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset"
+                            :class="statusFilter === item.id ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-slate-700 ring-slate-300'"
+                            @click="statusFilter = item.id"
+                        >
+                            {{ item.label }}
+                        </button>
+                    </div>
+                    <p v-if="!visibleChapters.length" class="px-4 pb-4 text-sm text-slate-500">
+                        No chapters match this filter.
+                    </p>
+                    <ul v-else class="divide-y divide-slate-100">
+                        <li
+                            v-for="row in visibleChapters"
+                            :key="row.id"
+                            class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                            :class="String(row.id) === chapterId ? 'bg-teal-50' : ''"
+                        >
+                            <div>
+                                <p class="text-sm font-semibold text-slate-900">{{ row.chapter_label }}</p>
+                                <p class="text-xs text-slate-500">
+                                    {{ row.cases_count }} case{{ row.cases_count === 1 ? '' : 's' }}
+                                </p>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide"
+                                    :class="row.status === 'done' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'"
+                                >
+                                    {{ row.status === 'done' ? 'Done' : 'Pending' }}
+                                </span>
+                                <button type="button" class="text-sm font-semibold text-teal-800 hover:underline" @click="openChapter(row.id)">
+                                    {{ row.status === 'done' ? 'Open chapter' : 'Generate' }}
+                                </button>
+                            </div>
+                        </li>
+                    </ul>
                 </div>
             </section>
 

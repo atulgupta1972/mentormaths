@@ -104,6 +104,7 @@ class MmwpController extends Controller
                     .' · '.$this->mmwp->chapterLabel($chapter),
             ] : null,
             'cursorPrompt' => session('mmwp_cursor_prompt'),
+            'promptChapterId' => session('mmwp_prompt_chapter_id'),
             'targetCount' => session('mmwp_target_count', 5),
             'focus' => session('mmwp_focus', ''),
             'pageError' => session('error'),
@@ -129,6 +130,7 @@ class MmwpController extends Controller
         return redirect()
             ->route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
             ->with('mmwp_cursor_prompt', $prompt)
+            ->with('mmwp_prompt_chapter_id', $chapter->id)
             ->with('mmwp_target_count', (int) ($validated['total'] ?? 5))
             ->with('mmwp_focus', $validated['focus'] ?? '');
     }
