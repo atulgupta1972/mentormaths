@@ -78,6 +78,10 @@ watch(() => [props.selectedBoardId, props.selectedGradeId, props.selectedChapter
     chapterId.value = props.selectedChapterId ? String(props.selectedChapterId) : '';
 });
 
+watch(() => props.figures, (value) => {
+    figures.value = !!value;
+});
+
 const applyFilters = (next = {}) => {
     const query = {
         board_id: next.board_id !== undefined ? next.board_id : boardId.value,
@@ -129,16 +133,25 @@ const generatePrompt = () => {
     promptForm.post(route('admin.mmwp.prompt'), { preserveScroll: true });
 };
 
+const setFigures = (value) => {
+    figures.value = value;
+    generatePrompt();
+};
+
+const promptHasFigureRules = (prompt) => String(prompt || '').includes('case1.png');
+
 const onZipPicked = (event) => {
     zipFile.value = event.target.files?.[0] || null;
 };
 
 onMounted(() => {
-    if (
-        chapterId.value
-        && !props.pageError
-        && String(props.promptChapterId || '') !== String(chapterId.value)
-    ) {
+    if (!chapterId.value || props.pageError) {
+        return;
+    }
+
+    const chapterChanged = String(props.promptChapterId || '') !== String(chapterId.value);
+    const figureModeMismatch = !!props.cursorPrompt && promptHasFigureRules(props.cursorPrompt) !== figures.value;
+    if (chapterChanged || figureModeMismatch) {
         generatePrompt();
     }
 });
@@ -280,10 +293,32 @@ const grouped = computed(() => props.cases);
                         >
                     </div>
                 </div>
-                <label class="mt-3 flex items-start gap-2 text-sm text-slate-700">
-                    <input v-model="figures" type="checkbox" class="mt-0.5 rounded border-slate-300 text-teal-700">
-                    <span>These sums need figures. Generate a zip prompt, then upload cases.json with case1.png, case2.png, …</span>
-                </label>
+                <div class="mt-4">
+                    <InputLabel value="Do these sums need figures?" />
+                    <div class="mt-2 flex flex-wrap gap-2">
+                        <button
+                            type="button"
+                            class="rounded-md px-4 py-2 text-sm font-bold ring-1 ring-inset"
+                            :class="!figures ? 'bg-slate-800 text-white ring-slate-800' : 'bg-white text-slate-700 ring-slate-300'"
+                            :disabled="promptForm.processing"
+                            @click="setFigures(false)"
+                        >
+                            No figures
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-md px-4 py-2 text-sm font-bold ring-1 ring-inset"
+                            :class="figures ? 'bg-teal-700 text-white ring-teal-700' : 'bg-white text-teal-800 ring-teal-700'"
+                            :disabled="promptForm.processing"
+                            @click="setFigures(true)"
+                        >
+                            Figure sums
+                        </button>
+                    </div>
+                    <p v-if="figures" class="mt-2 text-sm text-teal-900">
+                        Copy the prompt, draw case1.png, case2.png, …, zip them with cases.json, then upload the zip below.
+                    </p>
+                </div>
                 <PrimaryButton class="mt-3" :disabled="promptForm.processing || !chapterId" @click="generatePrompt">
                     {{ promptForm.processing ? 'Making prompt…' : 'Generate prompt' }}
                 </PrimaryButton>
@@ -312,16 +347,10 @@ const grouped = computed(() => props.cases);
             <section v-if="chapterId" class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <h3 class="text-sm font-extrabold uppercase tracking-wide text-slate-700">2. Import the JSON bank</h3>
                 <p class="mt-1 text-sm text-slate-600">
-                    Paste JSON for sums without figures. For figure sums, upload a zip with cases.json and case1.png, case2.png, …
+                    {{ figures ? 'Upload the figure zip: cases.json + case1.png, case2.png, …' : 'Paste JSON, or upload a zip if the sums have figures.' }}
                 </p>
-                <textarea
-                    v-model="jsonInput"
-                    rows="10"
-                    class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
-                    placeholder='{ "cases": [ ... ] }'
-                />
-                <div class="mt-3">
-                    <InputLabel value="Figure zip (optional)" />
+                <div class="mt-3 rounded-lg border border-teal-200 bg-teal-50 p-3">
+                    <InputLabel value="Figure zip" />
                     <input
                         type="file"
                         accept=".zip,application/zip"
@@ -329,7 +358,24 @@ const grouped = computed(() => props.cases);
                         @change="onZipPicked"
                     >
                     <p v-if="zipFile" class="mt-1 text-xs font-semibold text-teal-800">Ready: {{ zipFile.name }}</p>
+                    <p v-else class="mt-1 text-xs text-teal-900">Choose the zip with cases.json and case1.png, case2.png, …</p>
                 </div>
+                <textarea
+                    v-if="!figures"
+                    v-model="jsonInput"
+                    rows="10"
+                    class="mt-3 w-full rounded-md border-slate-300 font-mono text-xs"
+                    placeholder='{ "cases": [ ... ] }'
+                />
+                <details v-else class="mt-3">
+                    <summary class="cursor-pointer text-sm font-semibold text-slate-600">Or paste JSON only</summary>
+                    <textarea
+                        v-model="jsonInput"
+                        rows="8"
+                        class="mt-2 w-full rounded-md border-slate-300 font-mono text-xs"
+                        placeholder='{ "cases": [ ... ] }'
+                    />
+                </details>
                 <div v-if="chapter" class="mt-3">
                     <InputLabel value="Save into" />
                     <select v-model="saveForm.test_number" class="mt-1 w-full rounded-md border-slate-300 text-sm sm:w-80">

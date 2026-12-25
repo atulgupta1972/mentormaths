@@ -54,6 +54,21 @@ class MmwpBankTest extends TestCase
         $this->assertStringNotContainsString('case1.png', $prompt);
     }
 
+    public function test_quadrilateral_chapter_opens_in_figure_mode(): void
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $chapter = $this->class7Chapter();
+        $chapter->update(['name' => 'Quadrilaterals', 'chapter_number' => 'p2-ch4']);
+
+        $this->actingAs($admin)
+            ->get(route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id]))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Admin/Mmwp/Index')
+                ->where('figures', true));
+    }
+
     public function test_figure_prompt_asks_for_a_zip_of_case_images(): void
     {
         $prompt = app(MmwpService::class)->cursorPrompt(null, ['total' => 5, 'figures' => true]);

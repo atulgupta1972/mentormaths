@@ -8,6 +8,7 @@ use App\Models\MmwpCase;
 use App\Models\SyllabusChapter;
 use App\Services\AdminGradeContext;
 use App\Services\MmwpService;
+use App\Support\DiagramQuestionSupport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -108,7 +109,9 @@ class MmwpController extends Controller
             'promptChapterId' => session('mmwp_prompt_chapter_id'),
             'targetCount' => session('mmwp_target_count', 5),
             'focus' => session('mmwp_focus', ''),
-            'figures' => (bool) session('mmwp_figures', false),
+            'figures' => session()->has('mmwp_figures')
+                ? (bool) session('mmwp_figures')
+                : DiagramQuestionSupport::looksLikeGeometryChapter($chapter),
             'pageError' => session('error'),
             'oldJson' => (string) old('json', ''),
         ]);
