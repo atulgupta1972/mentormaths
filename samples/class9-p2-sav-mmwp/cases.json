@@ -1,0 +1,230 @@
+{
+  "cases": [
+    {
+      "title": "Festival sweet box wrap",
+      "topic": "Surface Area of a Cuboid and a Cube",
+      "difficulty": "Easy",
+      "needs_diagram": true,
+      "diagram_file": "case1.png",
+      "figure_spec": "Draw a cuboid gift box in isometric view. Label the front length 25 cm, the vertical height 12 cm, and the receding breadth 16 cm. Write Wrap Rs 2 per cm2 above the box. Do not write the base area, surface area, cost or volume on the figure.",
+      "stem": "In the figure, a sweet shop packs festival sweets in a closed cuboid box. The shopkeeper must wrap every outer face and also record how much the box can hold. Based on the above information:",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The area of the base of the box is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "400",
+          "method_hint": "The base of a cuboid is a rectangle, so multiply the labelled length by the labelled breadth.",
+          "explanation": "Base area = 25 x 16 = 400.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The total surface area of the closed box is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "1784",
+          "method_hint": "Total surface area of a cuboid is 2(lb + bh + hl).",
+          "explanation": "lb = 25 x 16 = 400, bh = 16 x 12 = 192, hl = 12 x 25 = 300. TSA = 2(400 + 192 + 300) = 2 x 892 = 1784.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The cost of wrapping the box at the marked rate is Rs ____.",
+          "answer_format": "integer",
+          "correct_answer": "3568",
+          "method_hint": "Multiply the total surface area by the wrapping rate marked on the figure.",
+          "explanation": "Wrapping cost = 1784 x 2 = 3568.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The volume of sweets the box can hold is ____ cm3.",
+          "answer_format": "integer",
+          "correct_answer": "4800",
+          "method_hint": "Volume of a cuboid is length x breadth x height.",
+          "explanation": "Volume = 25 x 16 x 12 = 4800.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Shop cylindrical sweet tin",
+      "topic": "Surface Area of a Right Circular Cylinder",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case2.png",
+      "figure_spec": "Draw a closed right circular cylinder standing upright. Label radius r = 7 cm on the top face and height h = 10 cm along the side. Write Take pi = 22/7 and Label print Rs 5 per 10 cm2 beside the cylinder. Do not write CSA, TSA, cost or volume on the figure.",
+      "stem": "In the figure, a shop sells festival sweets in a closed cylindrical tin. The printer covers only the curved wall with a label, while the shopkeeper also needs the full outer metal and the capacity. Based on the above information:",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The curved surface area of the tin is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "440",
+          "method_hint": "Curved surface area of a cylinder is 2 pi r h. Use the value of pi marked on the figure.",
+          "explanation": "CSA = 2 x 22/7 x 7 x 10 = 440.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The total surface area of the closed tin is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "748",
+          "method_hint": "Total surface area of a closed cylinder is 2 pi r (r + h).",
+          "explanation": "TSA = 2 x 22/7 x 7 x (7 + 10) = 44 x 17 = 748.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The cost of printing the curved label at the marked rate is Rs ____.",
+          "answer_format": "integer",
+          "correct_answer": "220",
+          "method_hint": "Find how many 10 cm2 lots fit on the curved surface, then multiply by the marked rate.",
+          "explanation": "Number of 10 cm2 lots = 440 / 10 = 44. Cost = 44 x 5 = 220.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The volume of sweets the tin can hold is ____ cm3.",
+          "answer_format": "integer",
+          "correct_answer": "1540",
+          "method_hint": "Volume of a cylinder is pi r squared h.",
+          "explanation": "Volume = 22/7 x 7 x 7 x 10 = 1540.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "School overhead water tank",
+      "topic": "Volume of a Cylinder",
+      "difficulty": "Medium",
+      "needs_diagram": true,
+      "diagram_file": "case3.png",
+      "figure_spec": "Draw a closed right circular cylindrical water tank standing upright. Label radius r = 7 m on the top and height h = 4 m along the side. Write Take pi = 22/7, 1 m3 = 1000 litres, and Tanker 8000 litres beside the tank. Do not write the volume, capacity or tanker count on the figure.",
+      "stem": "In the figure, the school overhead tank is a closed cylinder. The caretaker must find how much water the empty tank holds and how many marked tankers are needed to fill it. Based on the above information:",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The volume of the tank is ____ m3.",
+          "answer_format": "integer",
+          "correct_answer": "616",
+          "method_hint": "Volume of a cylinder is pi r squared h. Use the value of pi marked on the figure.",
+          "explanation": "Volume = 22/7 x 7 x 7 x 4 = 616.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The capacity of the tank is ____ litres.",
+          "answer_format": "integer",
+          "correct_answer": "616000",
+          "method_hint": "Convert cubic metres to litres using the conversion marked on the figure.",
+          "explanation": "Capacity = 616 x 1000 = 616000.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The number of marked tankers needed to fill the empty tank is ____.",
+          "answer_format": "integer",
+          "correct_answer": "77",
+          "method_hint": "Divide the tank capacity in litres by the tanker capacity marked on the figure.",
+          "explanation": "Number of tankers = 616000 / 8000 = 77.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Sports day conical tent",
+      "topic": "Surface Area of a Right Circular Cone",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case4.png",
+      "figure_spec": "Draw a right circular cone tent. Mark the apex V, the centre of the base O, and a base radius OA. Draw the vertical height VO with a right-angle mark at O. Label base radius 7 m and vertical height 24 m. Do not label the slant height. Write Take pi = 22/7 and Canvas Rs 40 per m2 beside the tent. Do not write slant height, canvas area, cost or volume on the figure.",
+      "stem": "In the figure, the sports-day pavilion is a conical tent closed only on the curved canvas. The games teacher needs the canvas length along the slant, the cloth required, and the air space inside. Based on the above information:",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The slant height of the tent is ____ m.",
+          "answer_format": "integer",
+          "correct_answer": "25",
+          "method_hint": "The radius, vertical height and slant height form a right triangle, so use Pythagoras.",
+          "explanation": "l = sqrt(7^2 + 24^2) = sqrt(49 + 576) = sqrt(625) = 25.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The canvas needed for the curved tent is ____ m2.",
+          "answer_format": "integer",
+          "correct_answer": "550",
+          "method_hint": "Curved surface area of a cone is pi r l. Use the slant height and the value of pi marked on the figure.",
+          "explanation": "CSA = 22/7 x 7 x 25 = 550.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The cost of the canvas at the marked rate is Rs ____.",
+          "answer_format": "integer",
+          "correct_answer": "22000",
+          "method_hint": "Multiply the curved canvas area by the canvas rate marked on the figure.",
+          "explanation": "Canvas cost = 550 x 40 = 22000.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The volume of air inside the tent is ____ m3.",
+          "answer_format": "integer",
+          "correct_answer": "1232",
+          "method_hint": "Volume of a cone is one-third pi r squared h.",
+          "explanation": "Volume = 1/3 x 22/7 x 7 x 7 x 24 = 1232.",
+          "marks": 2
+        }
+      ]
+    },
+    {
+      "title": "Kitchen hemispherical bowl",
+      "topic": "Surface Area of a Sphere/HEMISPHERE",
+      "difficulty": "Hard",
+      "needs_diagram": true,
+      "diagram_file": "case5.png",
+      "figure_spec": "Draw a hemispherical bowl with the flat circular rim on top and the curved surface below. Mark the centre of the rim as O and a rim radius OA. Label radius 21 cm. Write Take pi = 22/7 and Tinning Rs 2 per cm2 beside the bowl. Do not write curved area, rim area, capacity or cost on the figure.",
+      "stem": "In the figure, the school kitchen uses a hemispherical steel bowl. The cook must tin the inner curved surface and also record how much the bowl can hold when filled to the rim. Based on the above information:",
+      "parts": [
+        {
+          "label": "(i)",
+          "question": "The inner curved surface of the bowl is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "2772",
+          "method_hint": "The curved surface area of a hemisphere is 2 pi r squared. Use the value of pi marked on the figure.",
+          "explanation": "CSA = 2 x 22/7 x 21 x 21 = 2772.",
+          "marks": 1
+        },
+        {
+          "label": "(ii)",
+          "question": "The area of the circular rim of the bowl is ____ cm2.",
+          "answer_format": "integer",
+          "correct_answer": "1386",
+          "method_hint": "The rim is a circle, so its area is pi r squared.",
+          "explanation": "Rim area = 22/7 x 21 x 21 = 1386.",
+          "marks": 1
+        },
+        {
+          "label": "(iii)",
+          "question": "The capacity of the bowl when filled to the rim is ____ cm3.",
+          "answer_format": "integer",
+          "correct_answer": "19404",
+          "method_hint": "Volume of a hemisphere is two-thirds pi r cubed.",
+          "explanation": "Volume = 2/3 x 22/7 x 21 x 21 x 21 = 19404.",
+          "marks": 2
+        },
+        {
+          "label": "(iv)",
+          "question": "The cost of tinning the inner curved surface at the marked rate is Rs ____.",
+          "answer_format": "integer",
+          "correct_answer": "5544",
+          "method_hint": "Multiply the inner curved surface area by the tinning rate marked on the figure.",
+          "explanation": "Tinning cost = 2772 x 2 = 5544.",
+          "marks": 2
+        }
+      ]
+    }
+  ]
+}
