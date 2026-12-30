@@ -141,7 +141,51 @@ class GeminiPublishGateTest extends TestCase
                 ->where('verification.gemini_pending_count', 1));
     }
 
-    public function test_uploader_cannot_complete_verification_until_gemini_is_complete(): void
+    public function test_uploader_cannot_complete_verification_while_gemini_flag_needs_fix(): void
+    {
+        Mail::fake();
+        [$uploader, $chapter, $task] = $this->seedPublishedTask();
+
+        $task->update(['status' => ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS]);
+
+        $this->actingAs($uploader)
+            ->get(route('content.tasks.show', $task))
+            ->assertOk();
+
+        $run = ContentVerificationRun::query()
+            ->where('content_upload_task_id', $task->id)
+            ->where('user_id', $uploader->id)
+            ->orderByDesc('id')
+            ->first();
+
+        $this->assertNotNull($run);
+
+        ContentVerificationCheck::query()
+            ->where('content_verification_run_id', $run->id)
+            ->update([
+                'verified_at' => now(),
+                'check_text' => true,
+                'check_options' => true,
+                'check_correct' => true,
+                'check_hint' => true,
+                'check_explanation' => true,
+                'check_difficulty' => true,
+                'check_diagram' => true,
+                'ai_verdict' => ContentAiVerificationService::VERDICT_NEEDS_FIX,
+                'ai_note' => 'Wrong answer',
+                'ai_reviewed_at' => now(),
+            ]);
+
+        $this->actingAs($uploader)
+            ->from(route('content.tasks.show', $task))
+            ->post(route('content.tasks.complete-verification', $task), ['run_id' => $run->id])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame(ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS, $task->fresh()->status);
+    }
+
+    public function test_completed_review_ticks_sync_gemini_on_task_show_and_allow_submit(): void
     {
         Mail::fake();
         [$uploader, $chapter, $task] = $this->seedPublishedTask();
@@ -175,12 +219,20 @@ class GeminiPublishGateTest extends TestCase
             ]);
 
         $this->actingAs($uploader)
-            ->from(route('content.tasks.show', $task))
-            ->post(route('content.tasks.complete-verification', $task), ['run_id' => $run->id])
-            ->assertRedirect()
-            ->assertSessionHas('error');
+            ->get(route('content.tasks.show', $task))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('verification.gemini_pending_count', 0));
 
-        $this->assertSame(ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS, $task->fresh()->status);
+        $task->refresh();
+        $this->assertSame(ContentUploadTask::STATUS_VERIFIED, $task->status);
+
+        $this->actingAs($uploader)
+            ->from(route('content.tasks.show', $task))
+            ->post(route('content.tasks.submit-for-publish', $task))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertSame(ContentUploadTask::STATUS_SUBMITTED_FOR_PUBLISH, $task->fresh()->status);
     }
 
     public function test_uploader_can_submit_for_publish_after_gemini_approve(): void

@@ -41,6 +41,8 @@ class ContentVerificationService
             );
         }
 
+        $this->reconcileHumanVerificationWithGemini($run);
+
         $checks = ContentVerificationCheck::query()
             ->where('content_verification_run_id', $run->id)
             ->get()
@@ -353,22 +355,13 @@ class ContentVerificationService
             $payloadChecks['skip_reason'] = null;
             $payloadChecks['skipped_at'] = null;
 
-            // Clear Gemini pending when human finishes a flagged row (or any fill-in-blank).
-            $flaggedByGemini = in_array($check->ai_verdict, [
-                ContentAiVerificationService::VERDICT_NEEDS_FIX,
-                ContentAiVerificationService::VERDICT_NEEDS_DIAGRAM,
-            ], true);
-            if ($isFillInBlank || $flaggedByGemini) {
-                $alreadyApproved = $check->ai_verdict === ContentAiVerificationService::VERDICT_APPROVE;
-                $payloadChecks['ai_verdict'] = ContentAiVerificationService::VERDICT_APPROVE;
-                $payloadChecks['ai_confidence'] = $check->ai_confidence ?: 'high';
-                $payloadChecks['ai_note'] = $alreadyApproved && filled($check->ai_note)
-                    ? $check->ai_note
-                    : (filled($check->ai_note)
-                        ? 'Fixed after Gemini — verified'
-                        : ($isFillInBlank ? 'Fill-in-blank verified' : 'Verified after Gemini flag'));
-                $payloadChecks['ai_reviewed_at'] = $check->ai_reviewed_at ?? now();
-            }
+            $note = $isFillInBlank
+                ? 'Fill-in-blank verified'
+                : (filled($check->ai_note) ? 'Fixed after Gemini — verified' : 'Question verified');
+            $payloadChecks = array_merge(
+                $payloadChecks,
+                $this->geminiApprovePayloadForHumanVerify($check, $note),
+            );
 
             $check->update($payloadChecks);
         }
@@ -429,13 +422,26 @@ class ContentVerificationService
             $payload[$field] = (bool) ($checks[$field] ?? false);
         }
         $payload['diagram_note'] = $checks['diagram_note'] ?? $check->diagram_note ?? 'No diagram needed';
-        $payload['verified_at'] = collect($payload)->only(ContentVerificationCheck::CHECK_FIELDS)->every(fn ($v) => $v)
-            ? now()
-            : null;
+        $question = $this->questionForRun($run, $questionId);
+        $allRequiredChecked = collect($payload)
+            ->only(ContentVerificationCheck::requiredFieldsFor($question))
+            ->every(fn ($v) => (bool) $v);
+        $payload['verified_at'] = $allRequiredChecked ? now() : null;
+
+        if ($payload['verified_at']) {
+            $payload = array_merge(
+                $payload,
+                $this->geminiApprovePayloadForHumanVerify(
+                    $check,
+                    $user->isAdmin() ? 'Admin verified' : 'Uploader verified',
+                ),
+            );
+        }
 
         $check->update($payload);
 
         $this->syncTaskStatus($run);
+        $this->maybeCompleteRunIfAllVerified($run->fresh());
 
         return $check->fresh();
     }
@@ -1244,6 +1250,81 @@ class ContentVerificationService
         if ($task && $task->status === ContentUploadTask::STATUS_UPLOADED) {
             $task->update(['status' => ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS]);
         }
+    }
+
+    /**
+     * Uploaders often finish via review ticks (saveCheck) without running Gemini paste.
+     * Mirror completed human review into ai_verdict=approve so publish gates match reality.
+     */
+    private function reconcileHumanVerificationWithGemini(ContentVerificationRun $run): void
+    {
+        $task = $run->task;
+        if (! $task || $task->isFillBlankConversion() || $task->isConceptPathBuild()) {
+            return;
+        }
+
+        $questionIds = $this->questionIdsForChapter($task);
+        if ($questionIds === []) {
+            return;
+        }
+
+        $questions = Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
+        $checks = ContentVerificationCheck::query()
+            ->where('content_verification_run_id', $run->id)
+            ->whereIn('question_id', $questionIds)
+            ->get();
+
+        $updated = false;
+
+        foreach ($checks as $check) {
+            $question = $questions->get($check->question_id);
+            if (! $question || ! $check->isCompleteFor($question)) {
+                continue;
+            }
+
+            $stamp = $this->geminiApprovePayloadForHumanVerify($check, 'Synced from completed review');
+            if ($stamp === []) {
+                continue;
+            }
+
+            $check->update($stamp);
+            $updated = true;
+        }
+
+        if ($updated) {
+            $this->maybeCompleteRunIfAllVerified($run->fresh());
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function geminiApprovePayloadForHumanVerify(ContentVerificationCheck $check, string $note): array
+    {
+        if ($check->skipped) {
+            return [];
+        }
+
+        if (in_array($check->ai_verdict, [
+            ContentAiVerificationService::VERDICT_APPROVE,
+            ContentAiVerificationService::VERDICT_SKIP,
+        ], true)) {
+            return [];
+        }
+
+        if (in_array($check->ai_verdict, [
+            ContentAiVerificationService::VERDICT_NEEDS_FIX,
+            ContentAiVerificationService::VERDICT_NEEDS_DIAGRAM,
+        ], true)) {
+            return [];
+        }
+
+        return [
+            'ai_verdict' => ContentAiVerificationService::VERDICT_APPROVE,
+            'ai_confidence' => $check->ai_confidence ?: 'high',
+            'ai_note' => filled($check->ai_note) ? $check->ai_note : $note,
+            'ai_reviewed_at' => $check->ai_reviewed_at ?? now(),
+        ];
     }
 
     /**
