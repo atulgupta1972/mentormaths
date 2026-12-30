@@ -236,6 +236,61 @@ class GeminiPublishGateTest extends TestCase
         $this->assertSame(ContentUploadTask::STATUS_SUBMITTED_FOR_PUBLISH, $task->fresh()->status);
     }
 
+    public function test_admin_gemini_progress_uses_completed_run_not_empty_duplicate(): void
+    {
+        $this->withoutVite();
+        Mail::fake();
+
+        [$uploader, $chapter, $task] = $this->seedPublishedTask();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $task->update(['status' => ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS]);
+
+        $this->actingAs($uploader)
+            ->get(route('content.tasks.show', $task))
+            ->assertOk();
+
+        $goodRun = ContentVerificationRun::query()
+            ->where('content_upload_task_id', $task->id)
+            ->where('user_id', $uploader->id)
+            ->orderByDesc('id')
+            ->firstOrFail();
+
+        ContentVerificationCheck::query()
+            ->where('content_verification_run_id', $goodRun->id)
+            ->update([
+                'verified_at' => now(),
+                'check_text' => true,
+                'check_options' => true,
+                'check_correct' => true,
+                'check_hint' => true,
+                'check_explanation' => true,
+                'check_difficulty' => true,
+                'check_diagram' => true,
+            ]);
+
+        $goodRun->update([
+            'status' => ContentVerificationRun::STATUS_COMPLETED,
+            'completed_at' => now(),
+        ]);
+        $task->update(['status' => ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS]);
+
+        ContentVerificationRun::query()->create([
+            'content_upload_task_id' => $task->id,
+            'user_id' => $uploader->id,
+            'status' => ContentVerificationRun::STATUS_IN_PROGRESS,
+            'started_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.content-tasks.show', $task))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('verification.progress.pending', 0)
+                ->where('verification.progress.verified', 1)
+                ->where('verification.gemini_pending_count', 0));
+    }
+
     public function test_uploader_can_submit_for_publish_after_gemini_approve(): void
     {
         Mail::fake();

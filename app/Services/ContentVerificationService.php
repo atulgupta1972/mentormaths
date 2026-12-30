@@ -849,14 +849,15 @@ class ContentVerificationService
             ->whereIn('content_upload_task_id', $taskIds)
             ->whereIn('user_id', array_values(array_unique($ownerIds)))
             ->orderByDesc('id')
-            ->get();
+            ->get()
+            ->groupBy(fn (ContentVerificationRun $run) => $run->content_upload_task_id.'_'.$run->user_id);
 
         $out = [];
 
         foreach ($taskList as $task) {
             $ownerId = $ownerIds[(int) $task->id];
-            $run = $runs->first(fn (ContentVerificationRun $candidate) => (int) $candidate->content_upload_task_id === (int) $task->id
-                && (int) $candidate->user_id === $ownerId);
+            $key = $task->id.'_'.$ownerId;
+            $run = $this->pickRunFromCandidates($runs->get($key, collect()), $task);
             $out[(int) $task->id] = $this->buildProgressSummary($task, $run);
         }
 
@@ -876,12 +877,7 @@ class ContentVerificationService
      */
     public function progressForTask(ContentUploadTask $task, User $user): array
     {
-        $owner = $this->runOwner($task, $user);
-        $run = ContentVerificationRun::query()
-            ->where('content_upload_task_id', $task->id)
-            ->where('user_id', $owner->id)
-            ->orderByDesc('id')
-            ->first();
+        $run = $this->findRunForProgress($task, $user);
 
         return $this->buildProgressSummary($task, $run);
     }
@@ -1243,29 +1239,30 @@ class ContentVerificationService
     {
         $user = $this->runOwner($task, $user);
 
-        $existing = ContentVerificationRun::query()
+        $candidates = ContentVerificationRun::query()
             ->where('content_upload_task_id', $task->id)
             ->where('user_id', $user->id)
-            ->where('status', ContentVerificationRun::STATUS_IN_PROGRESS)
-            ->first();
+            ->orderByDesc('id')
+            ->get();
 
-        if ($existing) {
-            return $existing;
-        }
+        $best = $this->pickRunFromCandidates($candidates, $task);
 
-        $completed = ContentVerificationRun::query()
-            ->where('content_upload_task_id', $task->id)
-            ->where('user_id', $user->id)
-            ->where('status', ContentVerificationRun::STATUS_COMPLETED)
-            ->latest('id')
-            ->first();
+        if ($best) {
+            if ($best->status === ContentVerificationRun::STATUS_COMPLETED
+                && in_array($task->status, [
+                    ContentUploadTask::STATUS_UPLOADED,
+                    ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS,
+                ], true)
+            ) {
+                $best->update([
+                    'status' => ContentVerificationRun::STATUS_IN_PROGRESS,
+                    'completed_at' => null,
+                ]);
 
-        if ($completed && in_array($task->status, [
-            ContentUploadTask::STATUS_VERIFIED,
-            ContentUploadTask::STATUS_SUBMITTED_FOR_PUBLISH,
-            ContentUploadTask::STATUS_PUBLISHED,
-        ], true)) {
-            return $completed;
+                return $best->fresh();
+            }
+
+            return $best;
         }
 
         return DB::transaction(function () use ($task, $user) {
@@ -1292,6 +1289,63 @@ class ContentVerificationService
         if ($task && $task->status === ContentUploadTask::STATUS_UPLOADED) {
             $task->update(['status' => ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS]);
         }
+    }
+
+    private function findRunForProgress(ContentUploadTask $task, User $viewer): ?ContentVerificationRun
+    {
+        $ownerId = $this->runOwnerId($task, $viewer);
+        $candidates = ContentVerificationRun::query()
+            ->where('content_upload_task_id', $task->id)
+            ->where('user_id', $ownerId)
+            ->orderByDesc('id')
+            ->get();
+
+        return $this->pickRunFromCandidates($candidates, $task);
+    }
+
+    /**
+     * @param  \Illuminate\Support\Collection<int, ContentVerificationRun>  $candidates
+     */
+    private function pickRunFromCandidates($candidates, ContentUploadTask $task): ?ContentVerificationRun
+    {
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+
+        $questionIds = $this->questionIdsForChapter($task);
+        if ($questionIds === []) {
+            return $candidates->sortByDesc('id')->first();
+        }
+
+        $questions = Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
+        $runIds = $candidates->pluck('id')->all();
+        $checksByRun = ContentVerificationCheck::query()
+            ->whereIn('content_verification_run_id', $runIds)
+            ->whereIn('question_id', $questionIds)
+            ->get()
+            ->groupBy('content_verification_run_id');
+
+        $best = null;
+        $bestScore = -1;
+
+        foreach ($candidates as $run) {
+            $checks = $checksByRun->get($run->id, collect());
+            $done = $checks->filter(function (ContentVerificationCheck $check) use ($questions) {
+                $question = $questions->get($check->question_id);
+
+                return $question && $check->isCompleteFor($question);
+            })->count();
+
+            $score = ($done * 10)
+                + ($run->status === ContentVerificationRun::STATUS_IN_PROGRESS ? 1 : 0);
+
+            if ($score > $bestScore || ($score === $bestScore && $best && (int) $run->id > (int) $best->id)) {
+                $bestScore = $score;
+                $best = $run;
+            }
+        }
+
+        return $best;
     }
 
     /**
