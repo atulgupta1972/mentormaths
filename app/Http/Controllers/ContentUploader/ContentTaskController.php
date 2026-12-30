@@ -98,6 +98,7 @@ class ContentTaskController extends Controller
             ContentUploadTask::STATUS_PUBLISHED,
         ], true)) {
             $verification = $this->verificationService->forTask($contentTask, $request->user());
+            $contentTask->refresh();
             $progress = $this->verificationService->progressForTask($contentTask, $request->user());
         }
 

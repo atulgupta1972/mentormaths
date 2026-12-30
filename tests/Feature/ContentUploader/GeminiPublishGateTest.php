@@ -221,10 +221,11 @@ class GeminiPublishGateTest extends TestCase
         $this->actingAs($uploader)
             ->get(route('content.tasks.show', $task))
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->where('verification.gemini_pending_count', 0));
+            ->assertInertia(fn ($page) => $page
+                ->where('verification.gemini_pending_count', 0)
+                ->where('task.status', ContentUploadTask::STATUS_VERIFIED));
 
-        $task->refresh();
-        $this->assertSame(ContentUploadTask::STATUS_VERIFIED, $task->status);
+        $this->assertSame(ContentUploadTask::STATUS_VERIFIED, $task->fresh()->status);
 
         $this->actingAs($uploader)
             ->from(route('content.tasks.show', $task))

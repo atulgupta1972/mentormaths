@@ -693,14 +693,17 @@ const removeDiagram = (questionId) => {
             No skipped questions.
         </div>
 
-        <div v-if="showCompleteActions && (task.status === 'verification_in_progress' || task.status === 'verified')" class="flex flex-wrap gap-3">
+        <div
+            v-if="showCompleteActions && (task.status === 'verification_in_progress' || task.status === 'verified')"
+            class="flex flex-wrap gap-3"
+        >
             <PrimaryButton
-                v-if="completeVerificationRoute"
+                v-if="completeVerificationRoute && task.status === 'verification_in_progress'"
                 type="button"
                 :disabled="completeForm.processing || verificationSummary.unverified > 0 || geminiBlocksSubmit"
                 @click="completeForm.post(completeVerificationRoute)"
             >
-                All verified — ready for publish
+                Complete verification
             </PrimaryButton>
             <PrimaryButton
                 v-if="submitForPublishRoute && task.status === 'verified'"
@@ -710,6 +713,12 @@ const removeDiagram = (questionId) => {
             >
                 Submit for admin publish
             </PrimaryButton>
+            <p
+                v-if="task.status === 'verification_in_progress' && verificationSummary.unverified === 0 && !geminiBlocksSubmit"
+                class="w-full text-sm text-emerald-800"
+            >
+                All questions reviewed — use Complete verification, then Submit for admin publish.
+            </p>
             <p v-if="geminiBlocksSubmit" class="w-full text-sm text-amber-800">
                 Finish Gemini review ({{ geminiPendingCount }} pending) before this chapter can be sent for publish.
             </p>

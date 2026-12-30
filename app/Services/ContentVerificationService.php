@@ -936,15 +936,20 @@ class ContentVerificationService
                 ->keyBy('question_id')
             : collect();
 
+        $questions = $questionIds === []
+            ? collect()
+            : Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
+
         $verified = 0;
         $skipped = 0;
 
         foreach ($questionIds as $questionId) {
             $check = $checks->get($questionId);
+            $question = $questions->get($questionId);
 
             if ($this->isGeminiSkipped($check)) {
                 $skipped++;
-            } elseif ($this->isGeminiApproved($check)) {
+            } elseif ($this->isGeminiSatisfied($check, $question)) {
                 $verified++;
             }
         }
@@ -977,6 +982,7 @@ class ContentVerificationService
             return [];
         }
 
+        $questions = Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
         $rows = [];
 
         foreach (collect($setPlan)->values() as $index => $part) {
@@ -987,8 +993,9 @@ class ContentVerificationService
 
             foreach ($sliceIds as $questionId) {
                 $check = $checks->get($questionId);
+                $question = $questions->get($questionId);
 
-                if ($this->isGeminiApproved($check) || $this->isGeminiClearedByHumanFix($check)) {
+                if ($this->isGeminiSatisfied($check, $question)) {
                     $setVerified++;
                 }
             }
@@ -1011,6 +1018,30 @@ class ContentVerificationService
     {
         return $check
             && $check->ai_verdict === ContentAiVerificationService::VERDICT_APPROVE;
+    }
+
+    public function isGeminiSatisfied(?ContentVerificationCheck $check, ?Question $question = null): bool
+    {
+        if ($this->isGeminiApproved($check)) {
+            return true;
+        }
+
+        if ($check && $this->isGeminiFlagged($check)) {
+            return false;
+        }
+
+        return $check
+            && $question
+            && $check->isCompleteFor($question);
+    }
+
+    public function isGeminiFlagged(?ContentVerificationCheck $check): bool
+    {
+        return $check
+            && in_array($check->ai_verdict, [
+                ContentAiVerificationService::VERDICT_NEEDS_FIX,
+                ContentAiVerificationService::VERDICT_NEEDS_DIAGRAM,
+            ], true);
     }
 
     public function isGeminiSkipped(?ContentVerificationCheck $check): bool
@@ -1059,10 +1090,21 @@ class ContentVerificationService
 
         $verdict = $row['ai_verdict'] ?? null;
 
-        return in_array($verdict, [
+        if (in_array($verdict, [
             ContentAiVerificationService::VERDICT_APPROVE,
             ContentAiVerificationService::VERDICT_SKIP,
-        ], true);
+        ], true)) {
+            return true;
+        }
+
+        if (in_array($verdict, [
+            ContentAiVerificationService::VERDICT_NEEDS_FIX,
+            ContentAiVerificationService::VERDICT_NEEDS_DIAGRAM,
+        ], true)) {
+            return false;
+        }
+
+        return ! empty($row['is_verified']);
     }
 
     private function questionForRun(ContentVerificationRun $run, int $questionId): Question
