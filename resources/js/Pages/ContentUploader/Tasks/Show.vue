@@ -237,6 +237,17 @@ onUnmounted(() => clearInterval(pingTimer));
                     </a>
                 </div>
 
+                <GeminiPasteReviewPanel
+                    v-if="verification"
+                    :run-id="verification.run_id"
+                    :pending-count="verificationPendingCount"
+                    :verified-count="verification?.progress?.verified ?? 0"
+                    :total-count="verification?.progress?.total ?? 0"
+                    :gemini-prompt="verification.gemini_prompt || ''"
+                    :gemini-prompt-parts="verification.gemini_prompt_parts || []"
+                    :paste-route="safeRoute('content.tasks.verification-gemini-paste', task.id, taskPath('/verification-gemini-paste'))"
+                />
+
                 <GeminiVerificationGuide v-if="showGeminiGuide" />
 
                 <div
@@ -247,14 +258,6 @@ onUnmounted(() => clearInterval(pingTimer));
                         This chapter is published. Open review once MCQ sets are saved so Gemini verification can load.
                     </p>
                 </div>
-
-                <GeminiPasteReviewPanel
-                    v-if="verification"
-                    :run-id="verification.run_id"
-                    :pending-count="verificationPendingCount"
-                    :gemini-prompt="verification.gemini_prompt || ''"
-                    :paste-route="safeRoute('content.tasks.verification-gemini-paste', task.id, taskPath('/verification-gemini-paste'))"
-                />
 
                 <ContentVerificationPanel
                     v-if="verification"

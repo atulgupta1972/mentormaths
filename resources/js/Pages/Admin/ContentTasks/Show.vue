@@ -652,6 +652,29 @@ const formatDuration = (seconds) => {
                 </div>
 
                 <div
+                    v-if="task.gemini_blocks_publish"
+                    class="rounded-lg border border-amber-300 bg-amber-50 p-4"
+                >
+                    <p class="text-sm font-semibold text-amber-950">Gemini check is still open</p>
+                    <p class="mt-1 text-sm text-amber-900">
+                        Submit stays blocked until every question is Gemini-verified. Run the <strong>Gemini answer check</strong> below
+                        (one part at a time for long chapters). Admin batch OK also counts when you verify here.
+                    </p>
+                </div>
+
+                <GeminiPasteReviewPanel
+                    v-if="verification && task.can_verify_questions"
+                    :run-id="verification.run_id"
+                    :pending-count="verificationPendingCount"
+                    :verified-count="verificationProgress?.verified ?? 0"
+                    :total-count="verificationProgress?.total ?? 0"
+                    :gemini-prompt="verification.gemini_prompt || ''"
+                    :gemini-prompt-parts="verification.gemini_prompt_parts || []"
+                    :paste-route="safeRoute('admin.content-tasks.verification-gemini-paste', task.id, adminTaskPath('/verification-gemini-paste'))"
+                    :reset-route="safeRoute('admin.content-tasks.reset-gemini-review', task.id, adminTaskPath('/reset-gemini-review'))"
+                />
+
+                <div
                     v-if="verification?.set_plan?.length"
                     class="rounded-lg border border-amber-200 bg-amber-50 p-4"
                 >
@@ -709,28 +732,6 @@ const formatDuration = (seconds) => {
                 >
                     No MCQ set plan saved for this chapter yet.
                 </div>
-
-                <div
-                    v-if="task.gemini_blocks_publish"
-                    class="rounded-lg border border-amber-300 bg-amber-50 p-4"
-                >
-                    <p class="text-sm font-semibold text-amber-950">Gemini check is still open</p>
-                    <p class="mt-1 text-sm text-amber-900">
-                        This chapter cannot be published yet. Send it back so the uploader runs Gemini,
-                        fixes the errors, and submits only after every question is Correct.
-                    </p>
-                </div>
-
-                <GeminiPasteReviewPanel
-                    v-if="verification && task.can_verify_questions"
-                    :run-id="verification.run_id"
-                    :pending-count="verificationPendingCount"
-                    :verified-count="verificationProgress?.verified ?? 0"
-                    :total-count="verificationProgress?.total ?? 0"
-                    :gemini-prompt="verification.gemini_prompt || ''"
-                    :paste-route="safeRoute('admin.content-tasks.verification-gemini-paste', task.id, adminTaskPath('/verification-gemini-paste'))"
-                    :reset-route="safeRoute('admin.content-tasks.reset-gemini-review', task.id, adminTaskPath('/reset-gemini-review'))"
-                />
 
                 <AdminContentVerificationBatch
                     v-if="verification && task.can_verify_questions && reviewMode === 'batch'"

@@ -455,14 +455,15 @@ class ContentTaskVerificationTest extends TestCase
             ->assertRedirect();
 
         $task->refresh();
-        $this->assertSame(ContentUploadTask::STATUS_VERIFICATION_IN_PROGRESS, $task->status);
+        $this->assertSame(ContentUploadTask::STATUS_VERIFIED, $task->status);
 
-        \App\Models\ContentVerificationCheck::query()
-            ->where('content_verification_run_id', $runId)
-            ->update([
-                'ai_verdict' => \App\Services\ContentAiVerificationService::VERDICT_APPROVE,
-                'ai_reviewed_at' => now(),
-            ]);
+        $this->assertSame(
+            \App\Services\ContentAiVerificationService::VERDICT_APPROVE,
+            \App\Models\ContentVerificationCheck::query()
+                ->where('content_verification_run_id', $runId)
+                ->where('question_id', $questionId)
+                ->value('ai_verdict'),
+        );
 
         $this->actingAs($admin)
             ->get(route('admin.content-tasks.show', $task))

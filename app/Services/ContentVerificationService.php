@@ -491,6 +491,10 @@ class ContentVerificationService
                 $payload['skipped'] = false;
                 $payload['skip_reason'] = null;
                 $payload['skipped_at'] = null;
+                $payload['ai_verdict'] = ContentAiVerificationService::VERDICT_APPROVE;
+                $payload['ai_confidence'] = 'high';
+                $payload['ai_note'] = 'Admin batch verified';
+                $payload['ai_reviewed_at'] = now();
                 $check->update($payload);
                 $marked++;
                 app(ContentUploadTaskService::class)->completeQuestionCorrection($run->task, (int) $questionId);

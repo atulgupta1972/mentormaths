@@ -356,6 +356,73 @@ class GeminiPasteVerificationService
         return mb_substr(trim($withoutStatus), 0, 500);
     }
 
+    /**
+     * Smaller Gemini prompts per MCQ set part (e.g. 4×20) so paste replies are not truncated.
+     *
+     * @param  list<array<string, mixed>>  $questions
+     * @param  list<array<string, mixed>>  $setPlan
+     * @return list<array{part: int, set_code: string, q_from: int, q_to: int, pending_count: int, prompt: string}>
+     */
+    public function buildPromptParts(ContentUploadTask $task, array $questions, array $setPlan): array
+    {
+        if ($setPlan === []) {
+            $pending = collect($questions)
+                ->filter(fn (array $row) => ! $this->verification->isGeminiDoneRow($row))
+                ->values()
+                ->all();
+
+            if ($pending === []) {
+                return [];
+            }
+
+            return [[
+                'part' => 1,
+                'set_code' => '',
+                'q_from' => (int) ($pending[0]['number'] ?? 1),
+                'q_to' => (int) ($pending[array_key_last($pending)]['number'] ?? count($pending)),
+                'pending_count' => count($pending),
+                'prompt' => $this->buildPrompt($pending, $this->chapterLabel($task)),
+            ]];
+        }
+
+        $chapterLabel = $this->chapterLabel($task);
+        $pendingByNumber = collect($questions)
+            ->filter(fn (array $row) => ! $this->verification->isGeminiDoneRow($row))
+            ->keyBy(fn (array $row) => (int) ($row['number'] ?? 0));
+
+        $parts = [];
+
+        foreach (collect($setPlan)->values() as $index => $part) {
+            $from = max(1, (int) ($part['q_from'] ?? 1));
+            $to = max($from, (int) ($part['q_to'] ?? $from));
+            $slice = $pendingByNumber
+                ->filter(fn (array $row, int $number) => $number >= $from && $number <= $to)
+                ->values()
+                ->all();
+
+            if ($slice === []) {
+                continue;
+            }
+
+            $setCode = (string) ($part['set_code'] ?? '');
+            $label = $chapterLabel.' · Part '.($index + 1);
+            if ($setCode !== '') {
+                $label .= ' ('.$setCode.')';
+            }
+
+            $parts[] = [
+                'part' => $index + 1,
+                'set_code' => $setCode,
+                'q_from' => $from,
+                'q_to' => $to,
+                'pending_count' => count($slice),
+                'prompt' => $this->buildPrompt($slice, $label),
+            ];
+        }
+
+        return $parts;
+    }
+
     private function persistGeminiNote(
         ContentVerificationRun $run,
         int $questionId,

@@ -1506,6 +1506,11 @@ class ContentUploadTaskController extends Controller
                 $pendingQuestions,
                 $this->geminiPasteService->chapterLabel($task),
             ),
+            'gemini_prompt_parts' => $this->geminiPasteService->buildPromptParts(
+                $task,
+                $verification['questions'],
+                $setPlan,
+            ),
             'set_plan' => collect($setPlan)->values()->map(function (array $row, int $index) {
                 $from = (int) ($row['q_from'] ?? 0);
                 $to = (int) ($row['q_to'] ?? 0);

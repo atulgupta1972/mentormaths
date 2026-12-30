@@ -11,6 +11,8 @@ const props = defineProps({
     verifiedCount: { type: Number, default: 0 },
     totalCount: { type: Number, default: 0 },
     geminiPrompt: { type: String, default: '' },
+    /** @type {import('vue').PropType<Array<{ part: number, set_code?: string, q_from: number, q_to: number, pending_count: number, prompt: string }>>} */
+    geminiPromptParts: { type: Array, default: () => [] },
     pasteRoute: { type: String, required: true },
     resetRoute: { type: String, default: '' },
     disabled: { type: Boolean, default: false },
@@ -18,6 +20,35 @@ const props = defineProps({
 
 const page = usePage();
 const copied = ref(false);
+const activePartIndex = ref(0);
+
+const promptParts = computed(() => {
+    const parts = props.geminiPromptParts ?? [];
+
+    return parts.filter((row) => row && row.pending_count > 0 && row.prompt);
+});
+
+const activePrompt = computed(() => {
+    if (promptParts.value.length > 0) {
+        const idx = Math.min(activePartIndex.value, promptParts.value.length - 1);
+
+        return promptParts.value[idx]?.prompt ?? '';
+    }
+
+    return props.geminiPrompt;
+});
+
+const activePartLabel = computed(() => {
+    const row = promptParts.value[Math.min(activePartIndex.value, promptParts.value.length - 1)];
+
+    if (!row) {
+        return '';
+    }
+
+    const set = row.set_code ? ` · ${row.set_code}` : '';
+
+    return `Part ${row.part}${set} · Q${row.q_from}–${row.q_to} · ${row.pending_count} pending`;
+});
 
 const form = useForm({
     run_id: props.runId,
@@ -39,18 +70,20 @@ const progressLabel = computed(() => {
 });
 
 const copyPrompt = async () => {
-    if (!props.geminiPrompt) {
+    const text = activePrompt.value;
+
+    if (!text) {
         return;
     }
 
     try {
-        await navigator.clipboard.writeText(props.geminiPrompt);
+        await navigator.clipboard.writeText(text);
         copied.value = true;
         window.setTimeout(() => {
             copied.value = false;
         }, 2000);
     } catch {
-        window.prompt('Copy this prompt into Gemini:', props.geminiPrompt);
+        window.prompt('Copy this prompt into Gemini:', text);
     }
 };
 
@@ -111,9 +144,11 @@ const resetReview = () => {
             <div>
                 <p class="text-sm font-semibold text-indigo-950">Gemini answer check</p>
                 <p class="mt-1 text-sm text-indigo-900">
-                    Copy the chapter prompt into Gemini, paste the reply here.
-                    Only <strong>pending</strong> questions go in the prompt — already Gemini-verified sums are skipped.
-                    Questions marked <strong>Correct</strong> are auto-verified; fix the rest and run again.
+                    Copy a prompt into Gemini, paste the reply here, then repeat for each part until pending is zero.
+                    Only <strong>pending</strong> questions are included. <strong>Correct</strong> auto-verifies; fix the rest and paste again.
+                </p>
+                <p v-if="promptParts.length > 1" class="mt-1 text-xs font-semibold text-indigo-800">
+                    Large chapters: use one part at a time ({{ promptParts.length }} prompts) so Gemini does not truncate the reply.
                 </p>
                 <p v-if="totalCount > 0" class="mt-1 text-xs font-semibold text-indigo-800">
                     Progress: {{ progressLabel }}
@@ -131,17 +166,36 @@ const resetReview = () => {
                 </SecondaryButton>
                 <SecondaryButton
                     type="button"
-                    :disabled="!geminiPrompt"
+                    :disabled="!activePrompt"
                     @click="copyPrompt"
                 >
-                    {{ copied ? 'Copied!' : 'Copy Gemini prompt' }}
+                    {{ copied ? 'Copied!' : (promptParts.length > 1 ? 'Copy prompt for selected part' : 'Copy Gemini prompt') }}
                 </SecondaryButton>
             </div>
         </div>
 
+        <div v-if="promptParts.length > 1" class="flex flex-wrap gap-2">
+            <button
+                v-for="(row, index) in promptParts"
+                :key="`${row.part}-${row.set_code}`"
+                type="button"
+                class="rounded-full border px-3 py-1 text-xs font-semibold transition"
+                :class="index === activePartIndex
+                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                    : 'border-indigo-200 bg-white text-indigo-900 hover:bg-indigo-100'"
+                @click="activePartIndex = index"
+            >
+                Part {{ row.part }} ({{ row.pending_count }})
+            </button>
+        </div>
+
         <details class="rounded-md border border-indigo-100 bg-white p-3 text-sm text-slate-700">
-            <summary class="cursor-pointer font-medium text-indigo-900">Preview prompt ({{ pendingCount }} questions)</summary>
-            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs text-slate-800">{{ geminiPrompt || 'All questions verified — nothing left to check.' }}</pre>
+            <summary class="cursor-pointer font-medium text-indigo-900">
+                Preview prompt
+                <span v-if="promptParts.length > 1"> · {{ activePartLabel }}</span>
+                <span v-else> ({{ pendingCount }} questions)</span>
+            </summary>
+            <pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs text-slate-800">{{ activePrompt || 'All questions verified — nothing left to check.' }}</pre>
         </details>
 
         <div>

@@ -16,6 +16,7 @@ use App\Services\ContentVerificationService;
 use App\Services\ContentWorkSessionService;
 use App\Services\FillBlankConversionService;
 use App\Services\GeminiFillBlankConversionService;
+use App\Services\TextbookMcqSetPlanService;
 use App\Support\ContentOperationsMailer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,7 @@ class ContentTaskController extends Controller
         private ContentUploaderDashboardService $uploaderDashboard,
         private FillBlankConversionService $fillBlankConversion,
         private GeminiFillBlankConversionService $geminiFillBlank,
+        private TextbookMcqSetPlanService $setPlanService,
     ) {}
 
     public function index(Request $request): Response
@@ -106,6 +108,11 @@ class ContentTaskController extends Controller
                 ->all()
             : [];
 
+        $chapter = $contentTask->textbookChapter;
+        $setPlan = $chapter && $verification
+            ? $this->setPlanService->alignStoredPlanWithWorksheets($chapter)
+            : [];
+
         return Inertia::render('ContentUploader/Tasks/Show', [
             'task' => $this->uploaderDashboard->serializeTask($contentTask, $progress) + [
                 'admin_notes' => $contentTask->admin_notes,
@@ -127,6 +134,13 @@ class ContentTaskController extends Controller
                     $pendingQuestions,
                     $this->geminiPasteService->chapterLabel($contentTask),
                 ),
+                'gemini_prompt_parts' => $verification
+                    ? $this->geminiPasteService->buildPromptParts(
+                        $contentTask,
+                        $verification['questions'],
+                        $setPlan,
+                    )
+                    : [],
             ] : null,
             'activeSeconds' => $this->sessionService->totalActiveSeconds($contentTask),
             'textbookChapterUrl' => route('content.textbooks.show', $contentTask->textbook_chapter_id),
