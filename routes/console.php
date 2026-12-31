@@ -49,3 +49,8 @@ Schedule::command('whatsapp:send-study-plan-status')
 Schedule::command('written-submissions:grade-pending')
     ->everyMinute()
     ->withoutOverlapping();
+
+Schedule::command('holiday-assignments:send-reminders')
+    ->cron('0 */12 * * *')
+    ->timezone('Asia/Kolkata')
+    ->when(fn () => config('holiday_assignments.reminders_enabled', true));

@@ -128,21 +128,32 @@ class ClassAssignmentService
                 ->values()
                 ->all();
 
-            $chapterTests = Worksheet::query()
+            $chapterScopeSets = Worksheet::query()
                 ->where('status', Worksheet::STATUS_PUBLISHED)
                 ->where('scope', PracticeSetScope::CHAPTER)
                 ->where('syllabus_chapter_id', $chapter->id)
                 ->withCount('questions')
                 ->orderBy('set_number')
-                ->get()
-                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Test', $viewingGrade))
+                ->get();
+
+            $mmwpSets = $chapterScopeSets
+                ->filter(fn (Worksheet $set) => $set->isMmwp())
+                ->sortBy(fn (Worksheet $set) => (int) ($set->mmwp_test_number ?: 1))
                 ->values()
+                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'MMWP', $viewingGrade))
+                ->all();
+
+            $chapterTests = $chapterScopeSets
+                ->reject(fn (Worksheet $set) => $set->isMmwp())
+                ->values()
+                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Test', $viewingGrade))
                 ->all();
 
             return [
                 'chapter_id' => $chapter->id,
                 'chapter_label' => ExamPlanService::chapterLabel($chapter),
                 'topic_sets' => $topicSets,
+                'mmwp_sets' => $mmwpSets,
                 'chapter_tests' => $chapterTests,
             ];
         })->values()->all();
@@ -555,6 +566,9 @@ class ClassAssignmentService
             'delivery_mode' => $set->delivery_mode ?? WorksheetDeliveryMode::ONLINE,
             'scope' => $set->scope ?? PracticeSetScope::TOPIC,
             'is_catch_up' => $set->isCatchUp(),
+            'is_mmwp' => $set->isMmwp(),
+            'mmwp_test_number' => $set->mmwp_test_number ? (int) $set->mmwp_test_number : null,
+            'title' => $set->title,
             'sheet_grade_level_id' => $sheetGrade?->id,
             'sheet_grade_name' => $sheetGrade?->name,
             'is_cross_grade' => $sheetGrade && $viewingGrade && $sheetGrade->id !== $viewingGrade->id,

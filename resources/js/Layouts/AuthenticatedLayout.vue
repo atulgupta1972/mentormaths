@@ -26,7 +26,8 @@ const peopleGroup = computed(() => ({
         || route().current('admin.registration-requests.*')
         || route().current('admin.access-codes.*')
         || route().current('admin.teacher-registrations.*')
-        || route().current('admin.students.*'),
+        || route().current('admin.students.*')
+        || route().current('admin.holiday-assignments.*'),
     items: [
         {
             label: 'Users',
@@ -56,6 +57,12 @@ const peopleGroup = computed(() => ({
             label: 'Students',
             href: route('admin.students.index'),
             active: route().current('admin.students.*'),
+            show: isAdmin.value,
+        },
+        {
+            label: 'Holiday assignments',
+            href: safeRoute('admin.holiday-assignments.index', undefined, '/admin/holiday-assignments'),
+            active: route().current('admin.holiday-assignments.*'),
             show: isAdmin.value,
         },
     ],

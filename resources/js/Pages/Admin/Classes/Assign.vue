@@ -52,6 +52,9 @@ const allVisibleSets = computed(() => {
         (chapter.topic_sets || []).forEach((set) => {
             sets.push({ ...set, chapter_id: chapter.chapter_id, chapter_label: chapter.chapter_label, type: 'practice' });
         });
+        (chapter.mmwp_sets || []).forEach((set) => {
+            sets.push({ ...set, chapter_id: chapter.chapter_id, chapter_label: chapter.chapter_label, type: 'mmwp' });
+        });
         (chapter.chapter_tests || []).forEach((set) => {
             sets.push({ ...set, chapter_id: chapter.chapter_id, chapter_label: chapter.chapter_label, type: 'test' });
         });
@@ -87,7 +90,11 @@ const allSetsForChapter = (chapterId) => {
         return [];
     }
 
-    return [...(chapter.topic_sets || []), ...(chapter.chapter_tests || [])];
+    return [
+        ...(chapter.topic_sets || []),
+        ...(chapter.mmwp_sets || []),
+        ...(chapter.chapter_tests || []),
+    ];
 };
 
 const selectAllChapters = () => {
@@ -121,6 +128,11 @@ const selectPractice = () => {
 const selectTests = () => {
     const testIds = allVisibleSets.value.filter((set) => set.type === 'test').map((set) => set.id);
     selectedWorksheetIds.value = [...new Set([...selectedWorksheetIds.value, ...testIds])];
+};
+
+const selectMmwp = () => {
+    const mmwpIds = allVisibleSets.value.filter((set) => set.type === 'mmwp').map((set) => set.id);
+    selectedWorksheetIds.value = [...new Set([...selectedWorksheetIds.value, ...mmwpIds])];
 };
 
 const clearSheets = () => {
@@ -243,7 +255,9 @@ watch(
                                         <span>
                                             <span class="block text-sm font-medium text-gray-900">{{ chapter.chapter_label }}</span>
                                             <span class="mt-0.5 block text-xs text-gray-500">
-                                                {{ (chapter.topic_sets || []).length }} practice · {{ (chapter.chapter_tests || []).length }} test{{ (chapter.chapter_tests || []).length === 1 ? '' : 's' }}
+                                                {{ (chapter.topic_sets || []).length }} practice
+                                                · {{ (chapter.mmwp_sets || []).length }} MMWP
+                                                · {{ (chapter.chapter_tests || []).length }} test{{ (chapter.chapter_tests || []).length === 1 ? '' : 's' }}
                                             </span>
                                         </span>
                                     </label>
@@ -269,6 +283,9 @@ watch(
                                         <SecondaryButton type="button" class="!py-1.5 !text-xs" @click="selectTests">
                                             All tests
                                         </SecondaryButton>
+                                        <SecondaryButton type="button" class="!py-1.5 !text-xs" @click="selectMmwp">
+                                            All MMWP
+                                        </SecondaryButton>
                                         <SecondaryButton type="button" class="!py-1.5 !text-xs" @click="clearSheets">
                                             Clear sheets
                                         </SecondaryButton>
@@ -287,7 +304,7 @@ watch(
                                     >
                                         <h4 class="text-sm font-medium text-gray-900">{{ chapter.chapter_label }}</h4>
 
-                                        <div v-if="!(chapter.topic_sets?.length || chapter.chapter_tests?.length)" class="mt-2 text-xs text-gray-400">
+                                        <div v-if="!(chapter.topic_sets?.length || chapter.mmwp_sets?.length || chapter.chapter_tests?.length)" class="mt-2 text-xs text-gray-400">
                                             No published sheets for this chapter yet.
                                         </div>
 
@@ -308,6 +325,30 @@ watch(
                                                         <span class="font-mono text-sm font-semibold text-indigo-600">{{ set.set_code }}</span>
                                                         <span class="text-xs text-gray-600">{{ set.topic_name }}</span>
                                                         <span class="text-xs text-gray-400">{{ set.tier_label }} · {{ set.questions_count }} Q</span>
+                                                    </label>
+                                                </li>
+                                            </ul>
+                                        </div>
+
+                                        <div v-if="chapter.mmwp_sets?.length" class="mt-3">
+                                            <p class="text-xs font-semibold uppercase tracking-wide text-amber-800">MMWP word problems</p>
+                                            <ul class="mt-2 space-y-1">
+                                                <li
+                                                    v-for="set in chapter.mmwp_sets"
+                                                    :key="set.id"
+                                                >
+                                                    <label class="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-amber-50/80">
+                                                        <input
+                                                            type="checkbox"
+                                                            class="rounded border-gray-300 text-amber-600"
+                                                            :checked="selectedWorksheetIds.includes(set.id)"
+                                                            @change="toggleWorksheet(set.id)"
+                                                        />
+                                                        <span class="font-mono text-sm font-semibold text-amber-800">{{ set.set_code }}</span>
+                                                        <span class="text-xs text-gray-700">
+                                                            Test {{ set.mmwp_test_number || 1 }} · word problem series
+                                                        </span>
+                                                        <span class="text-xs text-gray-400">{{ set.questions_count }} blanks</span>
                                                     </label>
                                                 </li>
                                             </ul>

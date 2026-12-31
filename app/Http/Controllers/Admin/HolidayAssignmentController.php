@@ -1,0 +1,242 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\AcademicYear;
+use App\Models\Board;
+use App\Models\GradeLevel;
+use App\Models\HolidayAssignment;
+use App\Models\StudentEnrollment;
+use App\Models\SyllabusChapter;
+use App\Models\SyllabusVersion;
+use App\Services\AdminGradeContext;
+use App\Services\HolidayAssignmentService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class HolidayAssignmentController extends Controller
+{
+    public function __construct(
+        private HolidayAssignmentService $holidayAssignments,
+        private AdminGradeContext $gradeContext,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        $campaigns = HolidayAssignment::query()
+            ->with([
+                'gradeLevel:id,name',
+                'board:id,code,name',
+                'syllabusChapter:id,name',
+                'creator:id,name',
+            ])
+            ->withCount('recipients')
+            ->latest()
+            ->limit(50)
+            ->get()
+            ->map(fn (HolidayAssignment $row) => [
+                'id' => $row->id,
+                'code' => $row->code,
+                'title' => $row->title,
+                'grade_name' => $row->gradeLevel?->name,
+                'board_code' => $row->board?->code,
+                'chapter_name' => $row->syllabusChapter?->name,
+                'recipients_count' => $row->recipients_count,
+                'announced_at' => $row->announced_at?->toIso8601String(),
+                'created_by' => $row->creator?->name,
+            ]);
+
+        return Inertia::render('Admin/HolidayAssignments/Index', [
+            'campaigns' => $campaigns,
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        $grade = $this->gradeContext->resolve($request);
+        $activeYear = AcademicYear::active();
+
+        return Inertia::render('Admin/HolidayAssignments/Create', [
+            'suggestedCode' => $this->holidayAssignments->nextCode(),
+            'selectedGrade' => $grade?->only(['id', 'name']),
+            'activeYear' => $activeYear?->only(['id', 'name']),
+            'boards' => Board::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
+            'chapters' => $this->chapterOptions($grade?->id),
+            'students' => $this->studentOptions($grade?->id, $request->integer('board_id') ?: null),
+            'worksheets' => [],
+            'filters' => [
+                'board_id' => $request->integer('board_id') ?: null,
+                'syllabus_chapter_id' => $request->integer('syllabus_chapter_id') ?: null,
+            ],
+        ]);
+    }
+
+    public function worksheets(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
+            'syllabus_chapter_id' => ['required', 'integer', 'exists:syllabus_chapters,id'],
+        ]);
+
+        return response()->json([
+            'worksheets' => $this->holidayAssignments->publishedWorksheetsForChapter(
+                (int) $validated['grade_level_id'],
+                (int) $validated['syllabus_chapter_id'],
+            ),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:32', Rule::unique('holiday_assignments', 'code')],
+            'title' => ['nullable', 'string', 'max:255'],
+            'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
+            'board_id' => ['nullable', 'integer', 'exists:boards,id'],
+            'syllabus_chapter_id' => ['nullable', 'integer', 'exists:syllabus_chapters,id'],
+            'worksheet_ids' => ['required', 'array', 'min:1'],
+            'worksheet_ids.*' => ['integer', 'exists:worksheets,id'],
+            'due_date' => ['required', 'date', 'after_or_equal:today'],
+            'student_enrollment_ids' => ['nullable', 'array'],
+            'student_enrollment_ids.*' => ['integer', 'exists:student_enrollments,id'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'send_whatsapp' => ['boolean'],
+        ]);
+
+        $enrollmentIds = collect($validated['student_enrollment_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->values()
+            ->all();
+
+        try {
+            $result = $this->holidayAssignments->createAndDispatch(
+                $request->user(),
+                trim($validated['code']),
+                $validated['title'] ?? null,
+                (int) $validated['grade_level_id'],
+                $validated['board_id'] ? (int) $validated['board_id'] : null,
+                $validated['syllabus_chapter_id'] ? (int) $validated['syllabus_chapter_id'] : null,
+                array_map('intval', $validated['worksheet_ids']),
+                $validated['due_date'],
+                $enrollmentIds === [] ? null : $enrollmentIds,
+                $validated['notes'] ?? null,
+                (bool) ($validated['send_whatsapp'] ?? true),
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $wa = $result['whatsapp'];
+        $msg = "Holiday Assignment {$result['holiday_assignment']->code} created for {$result['assigned_students']} student(s).";
+        if (($wa['sent_count'] ?? 0) > 0) {
+            $msg .= " WhatsApp sent to {$wa['sent_count']} recipient(s).";
+        }
+
+        return redirect()
+            ->route('admin.holiday-assignments.index')
+            ->with('success', $msg);
+    }
+
+    public function show(HolidayAssignment $holidayAssignment): Response
+    {
+        $holidayAssignment->load([
+            'gradeLevel:id,name',
+            'board:id,code',
+            'syllabusChapter:id,name',
+            'worksheets' => fn ($q) => $q->withCount('questions'),
+            'recipients.enrollment.student:id,name',
+            'recipients.links.worksheet:id,set_code',
+        ]);
+
+        return Inertia::render('Admin/HolidayAssignments/Show', [
+            'campaign' => [
+                'id' => $holidayAssignment->id,
+                'code' => $holidayAssignment->code,
+                'title' => $holidayAssignment->title,
+                'grade_name' => $holidayAssignment->gradeLevel?->name,
+                'board_code' => $holidayAssignment->board?->code,
+                'chapter_name' => $holidayAssignment->syllabusChapter?->name,
+                'notes' => $holidayAssignment->notes,
+                'announced_at' => $holidayAssignment->announced_at?->toIso8601String(),
+                'worksheets' => $holidayAssignment->worksheets->map(fn ($ws) => [
+                    'set_code' => $ws->set_code,
+                    'question_count' => (int) $ws->questions_count,
+                ]),
+                'recipients' => $holidayAssignment->recipients->map(fn ($recipient) => [
+                    'student_name' => $recipient->enrollment?->student?->name,
+                    'due_date' => $recipient->due_date?->format('Y-m-d'),
+                    'last_reminder_at' => $recipient->last_reminder_at?->toIso8601String(),
+                    'items' => $recipient->links->map(fn ($link) => [
+                        'set_code' => $link->worksheet?->set_code,
+                        'completed_at' => $link->completed_at?->toIso8601String(),
+                    ]),
+                ]),
+            ],
+        ]);
+    }
+
+    /**
+     * @return list<array{id: int, label: string}>
+     */
+    private function chapterOptions(?int $gradeLevelId): array
+    {
+        if (! $gradeLevelId) {
+            return [];
+        }
+
+        $versionIds = SyllabusVersion::query()
+            ->where('grade_level_id', $gradeLevelId)
+            ->pluck('id');
+
+        return SyllabusChapter::query()
+            ->whereIn('syllabus_version_id', $versionIds)
+            ->orderBy('sort_order')
+            ->get(['id', 'name', 'chapter_number'])
+            ->map(fn (SyllabusChapter $ch) => [
+                'id' => $ch->id,
+                'label' => trim(($ch->chapter_number ? $ch->chapter_number.' — ' : '').$ch->name),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<array{id: int, name: string, board_code: ?string}>
+     */
+    private function studentOptions(?int $gradeLevelId, ?int $boardId): array
+    {
+        $yearId = AcademicYear::active()?->id;
+        if (! $yearId || ! $gradeLevelId) {
+            return [];
+        }
+
+        $query = StudentEnrollment::query()
+            ->with(['student:id,name', 'board:id,code'])
+            ->where('academic_year_id', $yearId)
+            ->where('grade_level_id', $gradeLevelId)
+            ->where('status', StudentEnrollment::STATUS_ACTIVE);
+
+        if ($boardId) {
+            $query->where('board_id', $boardId);
+        }
+
+        return $query
+            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
+            ->orderBy('students.name')
+            ->select('student_enrollments.*')
+            ->get()
+            ->map(fn (StudentEnrollment $enrollment) => [
+                'id' => $enrollment->id,
+                'name' => $enrollment->student?->name ?? 'Student',
+                'board_code' => $enrollment->board?->code,
+            ])
+            ->values()
+            ->all();
+    }
+}

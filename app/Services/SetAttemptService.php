@@ -265,6 +265,7 @@ class SetAttemptService
             ]);
 
             $assignment->update(['status' => SetAssignment::STATUS_COMPLETED]);
+            app(HolidayAssignmentService::class)->syncLinkFromAssignment($assignment->fresh());
 
             $freshAttempt = $attempt->fresh(['answers', 'assignment.practiceSet']);
 

@@ -1,75 +1,81 @@
 <?php
 
-use App\Http\Controllers\Admin\AccessCodeController;
-use App\Http\Controllers\Admin\CoachingClassController;
 use App\Http\Controllers\Admin\AcademicYearController;
-use App\Http\Controllers\Admin\BasicsDrillSettingsController;
+use App\Http\Controllers\Admin\AccessCodeController;
 use App\Http\Controllers\Admin\AlgebraCardController;
-use App\Http\Controllers\Admin\MensurationMatchSettingsController;
+use App\Http\Controllers\Admin\BasicsDrillSettingsController;
 use App\Http\Controllers\Admin\CatchUpSetController;
 use App\Http\Controllers\Admin\ChapterHeadController;
-use App\Http\Controllers\Admin\ConceptOverviewController;
-use App\Http\Controllers\ConceptPlayController;
 use App\Http\Controllers\Admin\ChapterPracticeSetController;
 use App\Http\Controllers\Admin\ClassAssignmentController;
 use App\Http\Controllers\Admin\ClassHubController;
+use App\Http\Controllers\Admin\CoachingClassController;
+use App\Http\Controllers\Admin\ConceptBuilderController;
+use App\Http\Controllers\Admin\ConceptOverviewController;
 use App\Http\Controllers\Admin\ContentCoverageController;
 use App\Http\Controllers\Admin\ContentFinanceController;
 use App\Http\Controllers\Admin\ContentRateCardController;
-use App\Http\Controllers\Admin\QuestionIssueReportController;
 use App\Http\Controllers\Admin\ContentUploadTaskController;
 use App\Http\Controllers\Admin\ExamPlanController as AdminExamPlanController;
 use App\Http\Controllers\Admin\FormulaBankController;
 use App\Http\Controllers\Admin\GradeContextController;
+use App\Http\Controllers\Admin\HolidayAssignmentController;
 use App\Http\Controllers\Admin\GroupController;
+use App\Http\Controllers\Admin\MensurationMatchSettingsController;
+use App\Http\Controllers\Admin\MentorDirectoryController;
+use App\Http\Controllers\Admin\MentorMathsConversionController;
+use App\Http\Controllers\Admin\MmwpController as AdminMmwpController;
 use App\Http\Controllers\Admin\NotificationSettingsController;
-use App\Http\Controllers\Admin\PracticeSetController;
 use App\Http\Controllers\Admin\OversizedPracticeSetController;
+use App\Http\Controllers\Admin\PackUploadController;
+use App\Http\Controllers\Admin\PracticeSetController;
 use App\Http\Controllers\Admin\PracticeSetTopicController;
 use App\Http\Controllers\Admin\QuestionAuditController;
 use App\Http\Controllers\Admin\QuestionController;
 use App\Http\Controllers\Admin\QuestionHubController;
+use App\Http\Controllers\Admin\QuestionIssueReportController;
 use App\Http\Controllers\Admin\RegistrationRequestController as AdminRegistrationRequestController;
 use App\Http\Controllers\Admin\SchoolStudyPlanController;
 use App\Http\Controllers\Admin\SetAssignmentController;
+use App\Http\Controllers\Admin\StudentConceptPathController;
 use App\Http\Controllers\Admin\StudentController;
 use App\Http\Controllers\Admin\StudentWorkReportController;
 use App\Http\Controllers\Admin\SyllabusVersionController;
 use App\Http\Controllers\Admin\TeacherRegistrationRequestController as AdminTeacherRegistrationRequestController;
-use App\Http\Controllers\Admin\ConceptBuilderController;
 use App\Http\Controllers\Admin\TextbookController;
+use App\Http\Controllers\Admin\TextbookStudentTryController;
 use App\Http\Controllers\Admin\UserController;
-use App\Http\Controllers\Admin\MmwpController as AdminMmwpController;
-use App\Http\Controllers\Admin\PackUploadController;
-use App\Http\Controllers\Student\MmwpController as StudentMmwpController;
-use App\Http\Controllers\Admin\MentorDirectoryController;
 use App\Http\Controllers\Admin\WhatsAppInboxController;
 use App\Http\Controllers\Admin\WhatsAppOutboxController;
-use App\Http\Controllers\Admin\WrittenSheetController;
-use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Controllers\Admin\WrittenReviewController;
+use App\Http\Controllers\Admin\WrittenSheetController;
+use App\Http\Controllers\ConceptPlayController;
 use App\Http\Controllers\ContentUploader\ChapterLibraryController;
 use App\Http\Controllers\ContentUploader\ContentTaskController;
 use App\Http\Controllers\ContentUploader\CorrectionQuestionController;
 use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\MentorTrialSignupController;
 use App\Http\Controllers\Mentor\ClassHubController as MentorClassHubController;
+use App\Http\Controllers\MentorTrialSignupController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RegistrationRequestController;
 use App\Http\Controllers\Student\AlgebraCardController as StudentAlgebraCardController;
 use App\Http\Controllers\Student\BasicsDrillController;
-use App\Http\Controllers\Student\MensurationMatchController;
 use App\Http\Controllers\Student\ClassCoverageController;
+use App\Http\Controllers\Student\ConceptPathController;
 use App\Http\Controllers\Student\ExamPlanController as StudentExamPlanController;
 use App\Http\Controllers\Student\FormulaDrillController;
 use App\Http\Controllers\Student\FormulaResourceController;
+use App\Http\Controllers\Student\MensurationMatchController;
+use App\Http\Controllers\Student\MmmCardController;
+use App\Http\Controllers\Student\MmwpController as StudentMmwpController;
+use App\Http\Controllers\Student\ParentContactController;
 use App\Http\Controllers\Student\PracticeCorrectionController;
 use App\Http\Controllers\Student\PracticeSetController as StudentPracticeSetController;
 use App\Http\Controllers\Student\SelfAssignController;
-use App\Http\Controllers\Student\ParentContactController;
 use App\Http\Controllers\Student\WrittenAssignmentController as StudentWrittenAssignmentController;
 use App\Http\Controllers\StudentProfileController;
 use App\Http\Controllers\TeacherRegistrationRequestController;
+use App\Http\Controllers\WhatsAppWebhookController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -115,15 +121,15 @@ Route::post('/teachers/register/profile/{token}', [TeacherRegistrationRequestCon
     ->name('teacher-registration.profile.update');
 
 Route::middleware(['auth', 'verified', 'parent.contact'])->group(function () {
-    Route::get('/learn-methods', [\App\Http\Controllers\Student\MmmCardController::class, 'catalog'])
+    Route::get('/learn-methods', [MmmCardController::class, 'catalog'])
         ->name('learn-methods.index');
     Route::get('/mmwp', [StudentMmwpController::class, 'catalog'])->name('student.mmwp.catalog');
     Route::get('/mmwp/chapter/{syllabusChapter}', [StudentMmwpController::class, 'chapter'])->name('student.mmwp.chapter');
     Route::get('/mmwp/{mmwp}', [StudentMmwpController::class, 'show'])->name('student.mmwp.show');
     Route::post('/mmwp/{mmwp}/check', [StudentMmwpController::class, 'check'])->name('student.mmwp.check');
-    Route::get('/student/mmm-cards/{mmmCard}', [\App\Http\Controllers\Student\MmmCardController::class, 'show'])
+    Route::get('/student/mmm-cards/{mmmCard}', [MmmCardController::class, 'show'])
         ->name('student.mmm-cards.show');
-    Route::post('/student/mmm-cards/{mmmCard}/check', [\App\Http\Controllers\Student\MmmCardController::class, 'check'])
+    Route::post('/student/mmm-cards/{mmmCard}/check', [MmmCardController::class, 'check'])
         ->name('student.mmm-cards.check');
 });
 
@@ -320,11 +326,22 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::put('/school-study-plan/{student}/{syllabusChapter}', [SchoolStudyPlanController::class, 'update'])
         ->name('school-study-plan.update');
 
-    Route::get('/students/{student}/concept-path/{textbookChapter}', [\App\Http\Controllers\Admin\StudentConceptPathController::class, 'show'])
+    Route::get('/holiday-assignments', [HolidayAssignmentController::class, 'index'])
+        ->name('holiday-assignments.index');
+    Route::get('/holiday-assignments/create', [HolidayAssignmentController::class, 'create'])
+        ->name('holiday-assignments.create');
+    Route::get('/holiday-assignments/worksheets', [HolidayAssignmentController::class, 'worksheets'])
+        ->name('holiday-assignments.worksheets');
+    Route::post('/holiday-assignments', [HolidayAssignmentController::class, 'store'])
+        ->name('holiday-assignments.store');
+    Route::get('/holiday-assignments/{holidayAssignment}', [HolidayAssignmentController::class, 'show'])
+        ->name('holiday-assignments.show');
+
+    Route::get('/students/{student}/concept-path/{textbookChapter}', [StudentConceptPathController::class, 'show'])
         ->name('students.concept-path.show');
-    Route::post('/students/{student}/concept-path/{textbookChapter}/record-card', [\App\Http\Controllers\Admin\StudentConceptPathController::class, 'recordCard'])
+    Route::post('/students/{student}/concept-path/{textbookChapter}/record-card', [StudentConceptPathController::class, 'recordCard'])
         ->name('students.concept-path.record-card');
-    Route::post('/students/{student}/concept-path/{textbookChapter}/complete', [\App\Http\Controllers\Admin\StudentConceptPathController::class, 'complete'])
+    Route::post('/students/{student}/concept-path/{textbookChapter}/complete', [StudentConceptPathController::class, 'complete'])
         ->name('students.concept-path.complete');
 
     Route::get('/syllabus', [SyllabusVersionController::class, 'index'])
@@ -388,6 +405,8 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::get('/questions/{question}/edit', [QuestionController::class, 'edit'])->name('questions.edit');
     Route::put('/questions/{question}', [QuestionController::class, 'update'])->name('questions.update');
     Route::patch('/questions/{question}/fill-blank', [QuestionController::class, 'updateFillBlank'])->name('questions.fill-blank.update');
+    Route::post('/questions/{question}/convert-to-mcq', [QuestionController::class, 'convertFillBlankToMcq'])->name('questions.convert-to-mcq');
+    Route::post('/questions/convert-text-answers-to-mcq', [QuestionController::class, 'convertSetTextAnswersToMcq'])->name('questions.convert-text-answers-to-mcq');
     Route::delete('/questions/{question}', [QuestionController::class, 'destroy'])->name('questions.destroy');
     Route::get('/questions/set-code', [QuestionHubController::class, 'setCodeReview'])->name('questions.set-code');
     Route::get('/questions/coverage', [ContentCoverageController::class, 'index'])->name('questions.coverage');
@@ -467,48 +486,48 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::get('/mmwp/{mmwp}/play', [AdminMmwpController::class, 'play'])->name('mmwp.play');
     Route::post('/mmwp/{mmwp}/check', [AdminMmwpController::class, 'check'])->name('mmwp.check');
 
-    Route::get('/mmm-cards', [\App\Http\Controllers\Admin\MmmCardController::class, 'index'])->name('mmm-cards.index');
-    Route::get('/mmm-cards/{mmmCard}', [\App\Http\Controllers\Admin\MmmCardController::class, 'show'])->name('mmm-cards.show');
-    Route::get('/mmm-cards/{mmmCard}/play', [\App\Http\Controllers\Admin\MmmCardController::class, 'play'])->name('mmm-cards.play');
-    Route::post('/mmm-cards/{mmmCard}/check', [\App\Http\Controllers\Admin\MmmCardController::class, 'check'])->name('mmm-cards.check');
-    Route::put('/mmm-cards/{mmmCard}/classify', [\App\Http\Controllers\Admin\MmmCardController::class, 'classify'])->name('mmm-cards.classify');
-    Route::post('/mmm-cards/{mmmCard}/sync-chapters', [\App\Http\Controllers\Admin\MmmCardController::class, 'syncChapters'])->name('mmm-cards.sync-chapters');
-    Route::delete('/mmm-cards/{mmmCard}/chapters/{syllabusChapter}', [\App\Http\Controllers\Admin\MmmCardController::class, 'unlinkChapter'])->name('mmm-cards.unlink-chapter');
+    Route::get('/mmm-cards', [App\Http\Controllers\Admin\MmmCardController::class, 'index'])->name('mmm-cards.index');
+    Route::get('/mmm-cards/{mmmCard}', [App\Http\Controllers\Admin\MmmCardController::class, 'show'])->name('mmm-cards.show');
+    Route::get('/mmm-cards/{mmmCard}/play', [App\Http\Controllers\Admin\MmmCardController::class, 'play'])->name('mmm-cards.play');
+    Route::post('/mmm-cards/{mmmCard}/check', [App\Http\Controllers\Admin\MmmCardController::class, 'check'])->name('mmm-cards.check');
+    Route::put('/mmm-cards/{mmmCard}/classify', [App\Http\Controllers\Admin\MmmCardController::class, 'classify'])->name('mmm-cards.classify');
+    Route::post('/mmm-cards/{mmmCard}/sync-chapters', [App\Http\Controllers\Admin\MmmCardController::class, 'syncChapters'])->name('mmm-cards.sync-chapters');
+    Route::delete('/mmm-cards/{mmmCard}/chapters/{syllabusChapter}', [App\Http\Controllers\Admin\MmmCardController::class, 'unlinkChapter'])->name('mmm-cards.unlink-chapter');
 
     Route::get('/textbooks', [TextbookController::class, 'index'])->name('textbooks.index');
     Route::get('/textbooks/create', [TextbookController::class, 'create'])->name('textbooks.create');
     Route::post('/textbooks', [TextbookController::class, 'store'])->name('textbooks.store');
-    Route::get('/mentormaths-conversion', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'index'])
+    Route::get('/mentormaths-conversion', [MentorMathsConversionController::class, 'index'])
         ->name('mentormaths-conversion.index');
-    Route::get('/mentormaths-conversion/review', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'review'])
+    Route::get('/mentormaths-conversion/review', [MentorMathsConversionController::class, 'review'])
         ->name('mentormaths-conversion.review');
-    Route::post('/mentormaths-conversion/review/replace', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'replaceSums'])
+    Route::post('/mentormaths-conversion/review/replace', [MentorMathsConversionController::class, 'replaceSums'])
         ->name('mentormaths-conversion.review.replace');
-    Route::post('/mentormaths-conversion/review/accept', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'acceptReady'])
+    Route::post('/mentormaths-conversion/review/accept', [MentorMathsConversionController::class, 'acceptReady'])
         ->name('mentormaths-conversion.review.accept');
-    Route::get('/mentormaths-conversion/chapters/{textbookChapter}/sums', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'chapterSums'])
+    Route::get('/mentormaths-conversion/chapters/{textbookChapter}/sums', [MentorMathsConversionController::class, 'chapterSums'])
         ->name('mentormaths-conversion.chapter-sums');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/replace-book', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'replaceChapterBookName'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/replace-book', [MentorMathsConversionController::class, 'replaceChapterBookName'])
         ->name('mentormaths-conversion.replace-book');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'convertChapter'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert', [MentorMathsConversionController::class, 'convertChapter'])
         ->name('mentormaths-conversion.convert-chapter');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/sums', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'saveSums'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/sums', [MentorMathsConversionController::class, 'saveSums'])
         ->name('mentormaths-conversion.sums');
-    Route::get('/mentormaths-conversion/chapters/{textbookChapter}', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'show'])
+    Route::get('/mentormaths-conversion/chapters/{textbookChapter}', [MentorMathsConversionController::class, 'show'])
         ->name('mentormaths-conversion.show');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/rebrand', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'rebrand'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/rebrand', [MentorMathsConversionController::class, 'rebrand'])
         ->name('mentormaths-conversion.rebrand');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert-gemini-preview', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'previewGemini'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert-gemini-preview', [MentorMathsConversionController::class, 'previewGemini'])
         ->name('mentormaths-conversion.convert-gemini-preview');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert-gemini-apply', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'applyGemini'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/convert-gemini-apply', [MentorMathsConversionController::class, 'applyGemini'])
         ->name('mentormaths-conversion.convert-gemini-apply');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/discard-publish-blockers', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'discardPublishBlockers'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/discard-publish-blockers', [MentorMathsConversionController::class, 'discardPublishBlockers'])
         ->name('mentormaths-conversion.discard-publish-blockers');
-    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/publish', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'publish'])
+    Route::post('/mentormaths-conversion/chapters/{textbookChapter}/publish', [MentorMathsConversionController::class, 'publish'])
         ->name('mentormaths-conversion.publish');
-    Route::post('/mentormaths-conversion/export-pack', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'exportPack'])
+    Route::post('/mentormaths-conversion/export-pack', [MentorMathsConversionController::class, 'exportPack'])
         ->name('mentormaths-conversion.export-pack');
-    Route::post('/mentormaths-conversion/import-pack', [\App\Http\Controllers\Admin\MentorMathsConversionController::class, 'importPack'])
+    Route::post('/mentormaths-conversion/import-pack', [MentorMathsConversionController::class, 'importPack'])
         ->name('mentormaths-conversion.import-pack');
     Route::get('/textbooks/chapters/{textbookChapter}', [TextbookController::class, 'show'])->name('textbooks.show');
     Route::post('/textbooks/chapters/{textbookChapter}/draft', [TextbookController::class, 'updateDraft'])->name('textbooks.draft');
@@ -542,8 +561,8 @@ Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.'
     Route::post('/textbooks/chapters/{textbookChapter}/split-equally', [TextbookController::class, 'splitPublishedEqually'])->name('textbooks.split-equally');
     Route::post('/textbooks/chapters/{textbookChapter}/join-parts', [TextbookController::class, 'joinPublishedParts'])->name('textbooks.join-parts');
     Route::post('/textbooks/chapters/{textbookChapter}/clear-published-practice', [TextbookController::class, 'clearPublishedPractice'])->name('textbooks.clear-published-practice');
-    Route::get('/textbooks/chapters/{textbookChapter}/try-student', [\App\Http\Controllers\Admin\TextbookStudentTryController::class, 'show'])->name('textbooks.try-student');
-    Route::post('/textbooks/chapters/{textbookChapter}/try-student', [\App\Http\Controllers\Admin\TextbookStudentTryController::class, 'answer'])->name('textbooks.try-student.answer');
+    Route::get('/textbooks/chapters/{textbookChapter}/try-student', [TextbookStudentTryController::class, 'show'])->name('textbooks.try-student');
+    Route::post('/textbooks/chapters/{textbookChapter}/try-student', [TextbookStudentTryController::class, 'answer'])->name('textbooks.try-student.answer');
     Route::get('/textbooks/chapters/{textbookChapter}/mcq-reference', [TextbookController::class, 'downloadMcqReference'])->name('textbooks.mcq-reference');
     Route::post('/textbooks/chapters/{textbookChapter}/reset-import', [TextbookController::class, 'resetImport'])->name('textbooks.reset-import');
     Route::get('/textbooks/chapters/{textbookChapter}/download', [TextbookController::class, 'download'])->name('textbooks.download');
@@ -694,11 +713,11 @@ Route::middleware(['auth', 'verified', 'parent.contact', 'exam.marks', 'chapter.
     Route::post('/assignments/{assignment}/study-chapter', [ClassCoverageController::class, 'updateAssignmentChapter'])
         ->name('assignments.study-chapter');
 
-    Route::get('/concept-path/{textbookChapter}', [\App\Http\Controllers\Student\ConceptPathController::class, 'show'])
+    Route::get('/concept-path/{textbookChapter}', [ConceptPathController::class, 'show'])
         ->name('concept-path.show');
-    Route::post('/concept-path/{textbookChapter}/record-card', [\App\Http\Controllers\Student\ConceptPathController::class, 'recordCard'])
+    Route::post('/concept-path/{textbookChapter}/record-card', [ConceptPathController::class, 'recordCard'])
         ->name('concept-path.record-card');
-    Route::post('/concept-path/{textbookChapter}/complete', [\App\Http\Controllers\Student\ConceptPathController::class, 'complete'])
+    Route::post('/concept-path/{textbookChapter}/complete', [ConceptPathController::class, 'complete'])
         ->name('concept-path.complete');
 
     Route::post('/worksheets/{worksheet}/self-assign', [SelfAssignController::class, 'store'])->name('worksheets.self-assign');

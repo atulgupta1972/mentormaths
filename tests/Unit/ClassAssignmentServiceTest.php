@@ -111,4 +111,62 @@ class ClassAssignmentServiceTest extends TestCase
         $this->assertTrue($extraChapter['sets'][0]['is_cross_grade']);
         $this->assertSame('Class 7', $extraChapter['sets'][0]['sheet_grade_name']);
     }
+
+    public function test_assignable_chapters_lists_mmwp_under_mmwp_sets(): void
+    {
+        $year = AcademicYear::query()->create([
+            'name' => '2026-27',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2027-02-28',
+            'is_active' => true,
+        ]);
+
+        $board = Board::query()->create(['code' => 'CBSE', 'name' => 'CBSE', 'is_active' => true]);
+        $grade = GradeLevel::query()->create(['name' => 'Class 7', 'sort_order' => 7, 'is_active' => true]);
+        $subject = Subject::query()->create(['code' => 'MATHS', 'name' => 'Mathematics']);
+
+        $syllabus = SyllabusVersion::query()->create([
+            'academic_year_id' => $year->id,
+            'grade_level_id' => $grade->id,
+            'board_id' => $board->id,
+            'subject_id' => $subject->id,
+        ]);
+
+        $chapter = SyllabusChapter::query()->create([
+            'syllabus_version_id' => $syllabus->id,
+            'name' => 'Finding The Unknown',
+            'sort_order' => 1,
+        ]);
+
+        Worksheet::query()->create([
+            'title' => 'MMWP word problems · Test 1',
+            'set_number' => 1,
+            'set_code' => 'T727M',
+            'mmwp_test_number' => 1,
+            'tier' => PracticeSetTier::CHAPTER_TEST,
+            'scope' => PracticeSetScope::CHAPTER,
+            'syllabus_chapter_id' => $chapter->id,
+            'notes' => 'mmwp',
+            'status' => Worksheet::STATUS_PUBLISHED,
+        ]);
+
+        Worksheet::query()->create([
+            'title' => 'Chapter test',
+            'set_number' => 2,
+            'set_code' => 'T7271',
+            'tier' => PracticeSetTier::CHAPTER_TEST,
+            'scope' => PracticeSetScope::CHAPTER,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => Worksheet::STATUS_PUBLISHED,
+        ]);
+
+        $chapters = app(ClassAssignmentService::class)->assignableChapters($syllabus);
+
+        $this->assertCount(1, $chapters);
+        $this->assertCount(1, $chapters[0]['mmwp_sets']);
+        $this->assertSame('T727M', $chapters[0]['mmwp_sets'][0]['set_code']);
+        $this->assertTrue($chapters[0]['mmwp_sets'][0]['is_mmwp']);
+        $this->assertCount(1, $chapters[0]['chapter_tests']);
+        $this->assertSame('T7271', $chapters[0]['chapter_tests'][0]['set_code']);
+    }
 }
