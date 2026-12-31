@@ -1317,12 +1317,11 @@ class ContentVerificationService
             return $candidates->sortByDesc('id')->first();
         }
 
-        $questions = Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
         $runIds = $candidates->pluck('id')->all();
         $checksByRun = ContentVerificationCheck::query()
             ->whereIn('content_verification_run_id', $runIds)
             ->whereIn('question_id', $questionIds)
-            ->get()
+            ->get(['id', 'content_verification_run_id', 'question_id', 'verified_at', 'skipped'])
             ->groupBy('content_verification_run_id');
 
         $best = null;
@@ -1330,11 +1329,8 @@ class ContentVerificationService
 
         foreach ($candidates as $run) {
             $checks = $checksByRun->get($run->id, collect());
-            $done = $checks->filter(function (ContentVerificationCheck $check) use ($questions) {
-                $question = $questions->get($check->question_id);
-
-                return $question && $check->isCompleteFor($question);
-            })->count();
+            $done = $checks->filter(fn (ContentVerificationCheck $check) => $check->skipped
+                || $check->verified_at !== null)->count();
 
             $score = ($done * 10)
                 + ($run->status === ContentVerificationRun::STATUS_IN_PROGRESS ? 1 : 0);

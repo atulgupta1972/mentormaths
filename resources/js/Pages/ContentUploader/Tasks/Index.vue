@@ -14,6 +14,7 @@ const props = defineProps({
     correctionsPending: { type: Array, default: () => [] },
     geminiPending: { type: Array, default: () => [] },
     geminiDone: { type: Array, default: () => [] },
+    loadError: { type: String, default: '' },
 });
 
 const formatInr = (amount) => `₹${Number(amount).toLocaleString('en-IN')}`;
@@ -104,6 +105,13 @@ const geminiProgressLabel = (task) => {
 
         <div class="py-6">
             <div class="mx-auto max-w-7xl space-y-4 px-4 sm:px-6">
+                <div
+                    v-if="loadError"
+                    class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+                >
+                    {{ loadError }}
+                </div>
+
                 <div class="flex flex-wrap gap-2">
                     <button
                         type="button"

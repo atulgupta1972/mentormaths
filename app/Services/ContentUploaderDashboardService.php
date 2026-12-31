@@ -8,6 +8,8 @@ use App\Models\TextbookChapter;
 use App\Models\User;
 use App\Support\ConceptPathStatus;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ContentUploaderDashboardService
 {
@@ -30,6 +32,23 @@ class ContentUploaderDashboardService
      * }
      */
     public function forUser(User $user): array
+    {
+        try {
+            return $this->buildUploaderDashboard($user);
+        } catch (Throwable $e) {
+            Log::error('Content uploader dashboard failed to load.', [
+                'user_id' => $user->id,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->emptyUploaderDashboard($e->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildUploaderDashboard(User $user): array
     {
         $taskModels = ContentUploadTask::query()
             ->where('assigned_to_user_id', $user->id)
@@ -88,6 +107,36 @@ class ContentUploaderDashboardService
             'correctionsPending' => $correctionsPending,
             'geminiPending' => $geminiPending,
             'geminiDone' => $geminiDone,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function emptyUploaderDashboard(string $loadError): array
+    {
+        $empty = collect();
+
+        return [
+            'tasks' => $empty,
+            'summary' => [
+                'upload_pending' => 0,
+                'review_pending' => 0,
+                'convert_pending' => 0,
+                'concept_pending' => 0,
+                'corrections_pending' => 0,
+                'gemini_pending' => 0,
+                'gemini_done' => 0,
+                'total_active' => 0,
+            ],
+            'uploadPending' => $empty,
+            'reviewPending' => $empty,
+            'convertPending' => $empty,
+            'conceptPending' => $empty,
+            'correctionsPending' => $empty,
+            'geminiPending' => $empty,
+            'geminiDone' => $empty,
+            'loadError' => 'Your task list could not be loaded. Please try again or contact Mentor Maths.',
         ];
     }
 

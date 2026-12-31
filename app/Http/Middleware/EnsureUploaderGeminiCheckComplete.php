@@ -26,7 +26,12 @@ class EnsureUploaderGeminiCheckComplete
             return $next($request);
         }
 
-        $dashboard = $this->dashboardService->forUser($user);
+        try {
+            $dashboard = $this->dashboardService->forUser($user);
+        } catch (\Throwable) {
+            return $next($request);
+        }
+
         $geminiPending = $dashboard['geminiPending'];
         $pendingCount = (int) ($dashboard['summary']['gemini_pending'] ?? 0);
 
