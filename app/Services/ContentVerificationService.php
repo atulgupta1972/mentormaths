@@ -852,13 +852,44 @@ class ContentVerificationService
             ->get()
             ->groupBy(fn (ContentVerificationRun $run) => $run->content_upload_task_id.'_'.$run->user_id);
 
+        $questionIdsByTask = $this->batchQuestionIdsForTasks($taskList);
+        $allRunIds = $runs->flatten(1)->pluck('id')->unique()->values()->all();
+        $checksByRun = $allRunIds === []
+            ? collect()
+            : ContentVerificationCheck::query()
+                ->whereIn('content_verification_run_id', $allRunIds)
+                ->get([
+                    'id',
+                    'content_verification_run_id',
+                    'question_id',
+                    'verified_at',
+                    'skipped',
+                    'ai_verdict',
+                ])
+                ->groupBy('content_verification_run_id');
+
         $out = [];
 
         foreach ($taskList as $task) {
             $ownerId = $ownerIds[(int) $task->id];
             $key = $task->id.'_'.$ownerId;
-            $run = $this->pickRunFromCandidates($runs->get($key, collect()), $task);
-            $out[(int) $task->id] = $this->buildProgressSummary($task, $run);
+            $questionIds = $questionIdsByTask[(int) $task->id] ?? [];
+            $run = $this->pickRunFromCandidates(
+                $runs->get($key, collect()),
+                $task,
+                $questionIds,
+                $checksByRun,
+            );
+            $runChecks = $run
+                ? $checksByRun->get($run->id, collect())->keyBy('question_id')
+                : collect();
+            $out[(int) $task->id] = $this->buildProgressSummary(
+                $task,
+                $run,
+                includeSetRows: false,
+                questionIds: $questionIds,
+                checks: $runChecks,
+            );
         }
 
         return $out;
@@ -893,8 +924,13 @@ class ContentVerificationService
      *     can_gemini: bool
      * }
      */
-    private function buildProgressSummary(ContentUploadTask $task, ?ContentVerificationRun $run): array
-    {
+    private function buildProgressSummary(
+        ContentUploadTask $task,
+        ?ContentVerificationRun $run,
+        bool $includeSetRows = true,
+        ?array $questionIds = null,
+        $checks = null,
+    ): array {
         $empty = [
             'total' => 0,
             'verified' => 0,
@@ -909,7 +945,7 @@ class ContentVerificationService
             return $empty;
         }
 
-        $questionIds = $this->questionIdsForChapter($task);
+        $questionIds = $questionIds ?? $this->questionIdsForChapter($task);
         $total = count($questionIds);
 
         if ($total === 0) {
@@ -924,28 +960,25 @@ class ContentVerificationService
             ContentUploadTask::STATUS_PUBLISHED,
         ], true);
 
-        $checks = $run
-            ? ContentVerificationCheck::query()
-                ->where('content_verification_run_id', $run->id)
-                ->whereIn('question_id', $questionIds)
-                ->get()
-                ->keyBy('question_id')
-            : collect();
-
-        $questions = $questionIds === []
-            ? collect()
-            : Question::query()->whereIn('id', $questionIds)->get()->keyBy('id');
+        if ($checks === null) {
+            $checks = $run
+                ? ContentVerificationCheck::query()
+                    ->where('content_verification_run_id', $run->id)
+                    ->whereIn('question_id', $questionIds)
+                    ->get()
+                    ->keyBy('question_id')
+                : collect();
+        }
 
         $verified = 0;
         $skipped = 0;
 
         foreach ($questionIds as $questionId) {
             $check = $checks->get($questionId);
-            $question = $questions->get($questionId);
 
             if ($this->isGeminiSkipped($check)) {
                 $skipped++;
-            } elseif ($this->isGeminiSatisfied($check, $question)) {
+            } elseif ($this->isGeminiSatisfied($check, null)) {
                 $verified++;
             }
         }
@@ -959,7 +992,9 @@ class ContentVerificationService
             'pending' => $pending,
             'skipped' => $skipped,
             'percent' => $percent,
-            'sets' => $this->setProgressRows($task, $questionIds, $checks),
+            'sets' => $includeSetRows
+                ? $this->setProgressRows($task, $questionIds, $checks)
+                : [],
             'can_gemini' => $canGemini,
         ];
     }
@@ -1024,6 +1059,10 @@ class ContentVerificationService
 
         if ($check && $this->isGeminiFlagged($check)) {
             return false;
+        }
+
+        if ($check && $check->verified_at !== null) {
+            return true;
         }
 
         return $check
@@ -1306,23 +1345,42 @@ class ContentVerificationService
     /**
      * @param  \Illuminate\Support\Collection<int, ContentVerificationRun>  $candidates
      */
-    private function pickRunFromCandidates($candidates, ContentUploadTask $task): ?ContentVerificationRun
-    {
+    /**
+     * @param  \Illuminate\Support\Collection<int, ContentVerificationRun>  $candidates
+     * @param  list<int>  $questionIds
+     * @param  \Illuminate\Support\Collection<int, \Illuminate\Support\Collection<int, ContentVerificationCheck>>|null  $checksByRunGlobal
+     */
+    private function pickRunFromCandidates(
+        $candidates,
+        ContentUploadTask $task,
+        ?array $questionIds = null,
+        $checksByRunGlobal = null,
+    ): ?ContentVerificationRun {
         if ($candidates->isEmpty()) {
             return null;
         }
 
-        $questionIds = $this->questionIdsForChapter($task);
+        $questionIds = $questionIds ?? $this->questionIdsForChapter($task);
         if ($questionIds === []) {
             return $candidates->sortByDesc('id')->first();
         }
 
         $runIds = $candidates->pluck('id')->all();
-        $checksByRun = ContentVerificationCheck::query()
-            ->whereIn('content_verification_run_id', $runIds)
-            ->whereIn('question_id', $questionIds)
-            ->get(['id', 'content_verification_run_id', 'question_id', 'verified_at', 'skipped'])
-            ->groupBy('content_verification_run_id');
+        if ($checksByRunGlobal !== null) {
+            $checksByRun = $candidates->mapWithKeys(
+                fn (ContentVerificationRun $run) => [
+                    $run->id => $checksByRunGlobal->get($run->id, collect())
+                        ->filter(fn (ContentVerificationCheck $check) => in_array((int) $check->question_id, $questionIds, true))
+                        ->values(),
+                ],
+            );
+        } else {
+            $checksByRun = ContentVerificationCheck::query()
+                ->whereIn('content_verification_run_id', $runIds)
+                ->whereIn('question_id', $questionIds)
+                ->get(['id', 'content_verification_run_id', 'question_id', 'verified_at', 'skipped'])
+                ->groupBy('content_verification_run_id');
+        }
 
         $best = null;
         $bestScore = -1;
@@ -1458,5 +1516,70 @@ class ContentVerificationService
     private function questionIdsForChapter(ContentUploadTask $task): array
     {
         return array_map('intval', array_keys($this->questionMetaForChapter($task)));
+    }
+
+    /**
+     * One query per batch of tasks (uploader dashboard) instead of N chapter walks.
+     *
+     * @param  \Illuminate\Support\Collection<int, ContentUploadTask>  $taskList
+     * @return array<int, list<int>>
+     */
+    private function batchQuestionIdsForTasks($taskList): array
+    {
+        $out = [];
+        $worksheetIds = [];
+        $worksheetOrder = [];
+
+        foreach ($taskList as $task) {
+            $taskId = (int) $task->id;
+            if ($task->isFillBlankConversion() || $task->isConceptPathBuild()) {
+                $out[$taskId] = [];
+
+                continue;
+            }
+
+            $chapter = $task->textbookChapter;
+            if (! $chapter) {
+                $out[$taskId] = [];
+
+                continue;
+            }
+
+            $ordered = [];
+            foreach ($chapter->mcqWorksheetIds() as $worksheetId) {
+                $worksheetId = (int) $worksheetId;
+                $worksheetIds[$worksheetId] = true;
+                $ordered[] = $worksheetId;
+            }
+            $worksheetOrder[$taskId] = $ordered;
+            $out[$taskId] = [];
+        }
+
+        if ($worksheetIds === []) {
+            return $out;
+        }
+
+        $pivotRows = DB::table('worksheet_question')
+            ->whereIn('worksheet_id', array_keys($worksheetIds))
+            ->orderBy('worksheet_id')
+            ->orderBy('sort_order')
+            ->get(['worksheet_id', 'question_id']);
+
+        $questionsByWorksheet = [];
+        foreach ($pivotRows as $row) {
+            $questionsByWorksheet[(int) $row->worksheet_id][] = (int) $row->question_id;
+        }
+
+        foreach ($worksheetOrder as $taskId => $orderedWorksheetIds) {
+            $ids = [];
+            foreach ($orderedWorksheetIds as $worksheetId) {
+                foreach ($questionsByWorksheet[$worksheetId] ?? [] as $questionId) {
+                    $ids[] = $questionId;
+                }
+            }
+            $out[$taskId] = $ids;
+        }
+
+        return $out;
     }
 }
