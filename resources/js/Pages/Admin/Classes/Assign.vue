@@ -12,7 +12,7 @@ const props = defineProps({
     activeYear: Object,
     syllabusVersion: Object,
     boards: { type: Array, default: () => [] },
-    selectedBoardId: { type: [Number, null], default: null },
+    selectedBoardId: { type: Number, default: null },
     assignableChapters: { type: Array, default: () => [] },
     students: { type: Array, default: () => [] },
     studentsCount: { type: Number, default: 0 },

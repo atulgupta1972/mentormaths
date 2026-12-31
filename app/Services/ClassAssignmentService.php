@@ -30,7 +30,12 @@ class ClassAssignmentService
         }
 
         return SyllabusVersion::query()
-            ->with(['board:id,code,name'])
+            ->with([
+                'board:id,code,name',
+                'gradeLevel:id,name',
+                'subject:id,code,name',
+                'academicYear:id,name',
+            ])
             ->where('academic_year_id', $activeYear->id)
             ->where('grade_level_id', $gradeLevel->id)
             ->where('subject_id', $maths->id)
@@ -299,16 +304,14 @@ class ClassAssignmentService
         }
 
         return $query
-            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
-            ->orderBy('students.name')
-            ->select('student_enrollments.*')
             ->get()
+            ->sortBy(fn (StudentEnrollment $enrollment) => mb_strtolower($enrollment->student?->name ?? 'zzz'))
+            ->values()
             ->map(fn (StudentEnrollment $enrollment) => [
                 'id' => $enrollment->id,
                 'name' => $enrollment->student?->name ?? 'Student',
                 'board_code' => $enrollment->board?->code,
             ])
-            ->values()
             ->all();
     }
 
@@ -337,10 +340,9 @@ class ClassAssignmentService
         }
 
         return $query
-            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
-            ->orderBy('students.name')
-            ->select('student_enrollments.*')
-            ->get();
+            ->get()
+            ->sortBy(fn (StudentEnrollment $enrollment) => mb_strtolower($enrollment->student?->name ?? 'zzz'))
+            ->values();
     }
 
     /**

@@ -54,6 +54,13 @@ class SyllabusVersion extends Model
 
     public function label(): string
     {
-        return "{$this->board->code} {$this->gradeLevel->name} {$this->subject->name} ({$this->academicYear->name})";
+        $parts = array_filter([
+            $this->board?->code,
+            $this->gradeLevel?->name,
+            $this->subject?->name,
+            $this->academicYear?->name ? '('.$this->academicYear->name.')' : null,
+        ]);
+
+        return $parts !== [] ? implode(' ', $parts) : 'Syllabus';
     }
 }

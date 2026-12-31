@@ -31,12 +31,20 @@ class ClassAssignmentController extends Controller
 
         $boards = $this->classAssignmentService->boardsForGrade($gradeLevel);
 
+        $boardIds = collect($boards)->pluck('id')->all();
+
         if ($request->filled('board_id')) {
             $boardId = $request->integer('board_id') ?: null;
+            if ($boardId && ! in_array($boardId, $boardIds, true)) {
+                $boardId = $this->classAssignmentService->defaultBoardIdForGrade($gradeLevel);
+            }
             $this->gradeContext->persistBoard($request, $boardId);
         } else {
-            $boardId = $this->gradeContext->resolveBoardId($request)
-                ?? $this->classAssignmentService->defaultBoardIdForGrade($gradeLevel);
+            $boardId = $this->gradeContext->resolveBoardId($request);
+            if ($boardId && ! in_array($boardId, $boardIds, true)) {
+                $boardId = null;
+            }
+            $boardId ??= $this->classAssignmentService->defaultBoardIdForGrade($gradeLevel);
         }
 
         $syllabusVersion = $boardId
@@ -56,7 +64,7 @@ class ClassAssignmentController extends Controller
             'syllabusVersion' => $syllabusVersion ? [
                 'id' => $syllabusVersion->id,
                 'label' => $syllabusVersion->label(),
-                'board' => $syllabusVersion->board,
+                'board' => $syllabusVersion->board?->only(['id', 'code', 'name']),
             ] : null,
             'assignableChapters' => $assignableChapters,
             'students' => $students,
