@@ -11,9 +11,13 @@ const props = defineProps({
     gradeLevel: Object,
     activeYear: Object,
     syllabusVersion: Object,
+    boards: { type: Array, default: () => [] },
+    selectedBoardId: { type: [Number, null], default: null },
     assignableChapters: { type: Array, default: () => [] },
+    students: { type: Array, default: () => [] },
     studentsCount: { type: Number, default: 0 },
     gradeLevels: { type: Array, default: () => [] },
+    filters: { type: Object, default: () => ({}) },
 });
 
 const page = usePage();
@@ -28,11 +32,28 @@ const selectedChapterIds = ref([]);
 const selectedWorksheetIds = ref([]);
 const targetDate = ref(defaultTargetDate());
 const notes = ref('');
+const boardId = ref(props.selectedBoardId ? String(props.selectedBoardId) : '');
+const assignWholeClass = ref(true);
+const selectedStudentIds = ref([]);
 
 const form = useForm({
     worksheet_ids: [],
     target_date: '',
     notes: '',
+    board_id: props.selectedBoardId ?? null,
+    student_enrollment_ids: [],
+});
+
+const selectedBoard = computed(() =>
+    props.boards.find((board) => String(board.id) === boardId.value) ?? null,
+);
+
+const targetStudentCount = computed(() => {
+    if (assignWholeClass.value) {
+        return props.studentsCount;
+    }
+
+    return selectedStudentIds.value.length;
 });
 
 const visibleChapters = computed(() => {
@@ -143,10 +164,39 @@ const switchClass = (gradeId) => {
     router.get(safeRoute('admin.classes.assign', gradeId, assignToClassPath(gradeId)));
 };
 
+const applyBoard = () => {
+    router.get(
+        safeRoute('admin.classes.assign', props.gradeLevel.id, assignToClassPath(props.gradeLevel.id)),
+        { board_id: boardId.value || undefined },
+        {
+            preserveState: false,
+            preserveScroll: true,
+            replace: true,
+        },
+    );
+};
+
+const toggleStudent = (id) => {
+    const set = new Set(selectedStudentIds.value);
+    if (set.has(id)) {
+        set.delete(id);
+    } else {
+        set.add(id);
+    }
+    selectedStudentIds.value = [...set];
+};
+
+const selectAllStudents = () => {
+    selectedStudentIds.value = props.students.map((student) => student.id);
+    assignWholeClass.value = false;
+};
+
 const submit = () => {
     form.worksheet_ids = selectedWorksheetIds.value;
     form.target_date = targetDate.value;
     form.notes = notes.value;
+    form.board_id = boardId.value ? Number(boardId.value) : null;
+    form.student_enrollment_ids = assignWholeClass.value ? [] : selectedStudentIds.value;
 
     form.post(safeRoute('admin.classes.assign.store', props.gradeLevel.id, assignToClassStorePath(props.gradeLevel.id)), {
         preserveScroll: true,
@@ -154,10 +204,13 @@ const submit = () => {
 };
 
 watch(
-    () => props.gradeLevel.id,
+    () => [props.gradeLevel.id, props.selectedBoardId],
     () => {
         selectedChapterIds.value = [];
         selectedWorksheetIds.value = [];
+        boardId.value = props.selectedBoardId ? String(props.selectedBoardId) : '';
+        assignWholeClass.value = true;
+        selectedStudentIds.value = [];
     },
 );
 </script>
@@ -174,11 +227,28 @@ watch(
                         · Class-wise assignment
                     </p>
                     <h2 class="text-xl font-semibold text-gray-800">Assign to {{ gradeLevel.name }}</h2>
-                    <p v-if="activeYear && syllabusVersion" class="mt-1 text-sm text-gray-500">
-                        {{ activeYear.name }} · {{ syllabusVersion.board?.code }} · {{ studentsCount }} active student{{ studentsCount === 1 ? '' : 's' }}
+                    <p v-if="activeYear" class="mt-1 text-sm text-gray-500">
+                        {{ activeYear.name }}
+                        <span v-if="selectedBoard"> · {{ selectedBoard.code }}</span>
+                        <span v-else-if="syllabusVersion?.board?.code"> · {{ syllabusVersion.board.code }}</span>
+                        · {{ studentsCount }} student{{ studentsCount === 1 ? '' : 's' }}
+                        <span v-if="boards.length > 1"> on this board</span>
                     </p>
                 </div>
                 <div class="flex flex-wrap items-end gap-3">
+                    <div v-if="boards.length">
+                        <InputLabel value="Board / syllabus" class="!text-xs" />
+                        <select
+                            v-model="boardId"
+                            class="mt-1 rounded-md border-gray-300 text-sm"
+                            @change="applyBoard"
+                        >
+                            <option v-if="boards.length > 1" value="">All boards</option>
+                            <option v-for="board in boards" :key="board.id" :value="String(board.id)">
+                                {{ board.code }} — {{ board.students_count }} student{{ board.students_count === 1 ? '' : 's' }}
+                            </option>
+                        </select>
+                    </div>
                     <div>
                         <InputLabel value="Class" class="!text-xs" />
                         <select
@@ -214,7 +284,14 @@ watch(
                 </div>
 
                 <div v-if="!syllabusVersion" class="rounded-lg border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
-                    No syllabus found for {{ gradeLevel.name }} in the active year. Import syllabus first.
+                    <template v-if="boards.length && !boardId">
+                        Select a board (e.g. CBSE or ICSE) to load that syllabus and student list.
+                    </template>
+                    <template v-else>
+                        No syllabus found for {{ gradeLevel.name }}
+                        <span v-if="selectedBoard"> ({{ selectedBoard.code }})</span>
+                        in the active year. Import that board syllabus first.
+                    </template>
                 </div>
 
                 <template v-else>
@@ -383,10 +460,42 @@ watch(
                         <!-- Summary sidebar -->
                         <aside class="space-y-4">
                             <div class="sticky top-6 rounded-xl border border-emerald-200 bg-emerald-50/50 p-5">
-                                <h3 class="text-sm font-semibold text-emerald-900">3. Assign & notify</h3>
+                                <h3 class="text-sm font-semibold text-emerald-900">3. Students & notify</h3>
                                 <p class="mt-1 text-xs text-emerald-800">
-                                    Assigns to all active students in {{ gradeLevel.name }}. WhatsApp opens for notify-enabled contacts.
+                                    Pick all students on this board or select names. Email + WhatsApp use each profile’s notify settings.
                                 </p>
+
+                                <div class="mt-4 space-y-3 rounded-lg border border-emerald-100 bg-white/90 p-3">
+                                    <label class="flex items-center gap-2 text-sm text-gray-800">
+                                        <input
+                                            v-model="assignWholeClass"
+                                            type="checkbox"
+                                            class="rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                                        >
+                                        All students on board ({{ studentsCount }})
+                                    </label>
+                                    <template v-if="!assignWholeClass">
+                                        <div class="flex gap-2">
+                                            <SecondaryButton type="button" class="!py-1 !text-xs" @click="selectAllStudents">
+                                                Select all listed
+                                            </SecondaryButton>
+                                        </div>
+                                        <ul class="max-h-48 space-y-1 overflow-y-auto text-sm">
+                                            <li v-for="student in students" :key="student.id">
+                                                <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-gray-50">
+                                                    <input
+                                                        type="checkbox"
+                                                        class="rounded border-gray-300 text-emerald-600"
+                                                        :checked="selectedStudentIds.includes(student.id)"
+                                                        @change="toggleStudent(student.id)"
+                                                    >
+                                                    <span>{{ student.name }}</span>
+                                                    <span v-if="student.board_code" class="text-xs text-gray-500">{{ student.board_code }}</span>
+                                                </label>
+                                            </li>
+                                        </ul>
+                                    </template>
+                                </div>
 
                                 <div class="mt-4 space-y-3">
                                     <div>
@@ -411,20 +520,25 @@ watch(
                                 <div class="mt-4 rounded-lg bg-white/80 p-3 text-sm">
                                     <p><span class="font-medium">{{ selectedSets.length }}</span> sheet{{ selectedSets.length === 1 ? '' : 's' }} selected</p>
                                     <p class="mt-1 text-gray-600">{{ totalQuestions }} questions total</p>
-                                    <p class="mt-1 text-gray-600">{{ studentsCount }} student{{ studentsCount === 1 ? '' : 's' }} in class</p>
+                                    <p class="mt-1 text-gray-600">
+                                        {{ targetStudentCount }} student{{ targetStudentCount === 1 ? '' : 's' }} will receive this
+                                    </p>
                                 </div>
 
                                 <PrimaryButton
                                     type="button"
                                     class="mt-4 w-full justify-center"
-                                    :disabled="form.processing || !selectedWorksheetIds.length || !targetDate || !studentsCount"
+                                    :disabled="form.processing || !selectedWorksheetIds.length || !targetDate || !targetStudentCount"
                                     @click="submit"
                                 >
                                     Assign & send WhatsApp
                                 </PrimaryButton>
 
                                 <p v-if="!studentsCount" class="mt-2 text-xs text-red-600">
-                                    No active students in this class for the current year.
+                                    No active students for this class and board in the current year.
+                                </p>
+                                <p v-else-if="!assignWholeClass && !selectedStudentIds.length" class="mt-2 text-xs text-red-600">
+                                    Select at least one student, or tick “All students on board”.
                                 </p>
                             </div>
                         </aside>

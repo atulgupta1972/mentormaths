@@ -176,6 +176,8 @@ class ClassAssignmentService
         User $assigner,
         string $dueDate,
         ?string $notes = null,
+        ?int $boardId = null,
+        ?array $studentEnrollmentIds = null,
     ): array {
         $activeYear = AcademicYear::active();
 
@@ -197,15 +199,15 @@ class ClassAssignmentService
             throw new \InvalidArgumentException('One or more selected sheets are missing or not published.');
         }
 
-        $enrollments = StudentEnrollment::query()
-            ->with('student')
-            ->where('academic_year_id', $activeYear->id)
-            ->where('grade_level_id', $gradeLevel->id)
-            ->where('status', StudentEnrollment::STATUS_ACTIVE)
-            ->get();
+        $enrollments = $this->resolveAssignEnrollments(
+            $gradeLevel,
+            $activeYear->id,
+            $boardId,
+            $studentEnrollmentIds,
+        );
 
         if ($enrollments->isEmpty()) {
-            throw new \InvalidArgumentException('No active students in this class for the current year.');
+            throw new \InvalidArgumentException('No active students matched this class and selection.');
         }
 
         $assigned = 0;
@@ -255,7 +257,7 @@ class ClassAssignmentService
         ];
     }
 
-    public function activeStudentsCount(GradeLevel $gradeLevel): int
+    public function activeStudentsCount(GradeLevel $gradeLevel, ?int $boardId = null): int
     {
         $activeYear = AcademicYear::active();
 
@@ -263,11 +265,82 @@ class ClassAssignmentService
             return 0;
         }
 
-        return StudentEnrollment::query()
+        $query = StudentEnrollment::query()
             ->where('academic_year_id', $activeYear->id)
             ->where('grade_level_id', $gradeLevel->id)
-            ->where('status', StudentEnrollment::STATUS_ACTIVE)
-            ->count();
+            ->where('status', StudentEnrollment::STATUS_ACTIVE);
+
+        if ($boardId) {
+            $query->where('board_id', $boardId);
+        }
+
+        return $query->count();
+    }
+
+    /**
+     * @return list<array{id: int, name: string, board_code: ?string}>
+     */
+    public function studentOptionsForGrade(GradeLevel $gradeLevel, ?int $boardId = null): array
+    {
+        $activeYear = AcademicYear::active();
+
+        if (! $activeYear) {
+            return [];
+        }
+
+        $query = StudentEnrollment::query()
+            ->with(['student:id,name', 'board:id,code'])
+            ->where('academic_year_id', $activeYear->id)
+            ->where('grade_level_id', $gradeLevel->id)
+            ->where('status', StudentEnrollment::STATUS_ACTIVE);
+
+        if ($boardId) {
+            $query->where('board_id', $boardId);
+        }
+
+        return $query
+            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
+            ->orderBy('students.name')
+            ->select('student_enrollments.*')
+            ->get()
+            ->map(fn (StudentEnrollment $enrollment) => [
+                'id' => $enrollment->id,
+                'name' => $enrollment->student?->name ?? 'Student',
+                'board_code' => $enrollment->board?->code,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  list<int>|null  $studentEnrollmentIds
+     * @return \Illuminate\Support\Collection<int, StudentEnrollment>
+     */
+    private function resolveAssignEnrollments(
+        GradeLevel $gradeLevel,
+        int $academicYearId,
+        ?int $boardId,
+        ?array $studentEnrollmentIds,
+    ) {
+        $query = StudentEnrollment::query()
+            ->with('student')
+            ->where('academic_year_id', $academicYearId)
+            ->where('grade_level_id', $gradeLevel->id)
+            ->where('status', StudentEnrollment::STATUS_ACTIVE);
+
+        if ($boardId) {
+            $query->where('board_id', $boardId);
+        }
+
+        if ($studentEnrollmentIds !== null && $studentEnrollmentIds !== []) {
+            $query->whereIn('id', $studentEnrollmentIds);
+        }
+
+        return $query
+            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
+            ->orderBy('students.name')
+            ->select('student_enrollments.*')
+            ->get();
     }
 
     /**

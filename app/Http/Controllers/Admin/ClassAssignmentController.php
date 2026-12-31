@@ -29,22 +29,42 @@ class ClassAssignmentController extends Controller
 
         $this->gradeContext->persist($request, $gradeLevel->id);
 
-        $syllabusVersion = $this->classAssignmentService->syllabusForGrade($gradeLevel);
+        $boards = $this->classAssignmentService->boardsForGrade($gradeLevel);
+
+        if ($request->filled('board_id')) {
+            $boardId = $request->integer('board_id') ?: null;
+            $this->gradeContext->persistBoard($request, $boardId);
+        } else {
+            $boardId = $this->gradeContext->resolveBoardId($request)
+                ?? $this->classAssignmentService->defaultBoardIdForGrade($gradeLevel);
+        }
+
+        $syllabusVersion = $boardId
+            ? $this->classAssignmentService->syllabusForGrade($gradeLevel, $boardId)
+            : $this->classAssignmentService->syllabusForGrade($gradeLevel);
         $assignableChapters = $syllabusVersion
             ? $this->classAssignmentService->assignableChapters($syllabusVersion)
             : [];
 
+        $students = $this->classAssignmentService->studentOptionsForGrade($gradeLevel, $boardId);
+
         return Inertia::render('Admin/Classes/Assign', [
             'gradeLevel' => $gradeLevel->only(['id', 'name', 'sort_order']),
             'activeYear' => AcademicYear::active()?->only(['id', 'name']),
+            'boards' => $boards,
+            'selectedBoardId' => $boardId,
             'syllabusVersion' => $syllabusVersion ? [
                 'id' => $syllabusVersion->id,
                 'label' => $syllabusVersion->label(),
                 'board' => $syllabusVersion->board,
             ] : null,
             'assignableChapters' => $assignableChapters,
-            'studentsCount' => $this->classAssignmentService->activeStudentsCount($gradeLevel),
+            'students' => $students,
+            'studentsCount' => count($students),
             'gradeLevels' => $this->gradeContext->classLevels()->map->only(['id', 'name']),
+            'filters' => [
+                'board_id' => $boardId,
+            ],
         ]);
     }
 
@@ -59,7 +79,16 @@ class ClassAssignmentController extends Controller
             'worksheet_ids.*' => ['integer', 'exists:worksheets,id'],
             'target_date' => ['required', 'date', 'after_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'board_id' => ['nullable', 'integer', 'exists:boards,id'],
+            'student_enrollment_ids' => ['nullable', 'array'],
+            'student_enrollment_ids.*' => ['integer', 'exists:student_enrollments,id'],
         ]);
+
+        $enrollmentIds = collect($validated['student_enrollment_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter()
+            ->values()
+            ->all();
 
         try {
             $result = $this->classAssignmentService->assignWorksheetsToClass(
@@ -68,6 +97,8 @@ class ClassAssignmentController extends Controller
                 $request->user(),
                 $validated['target_date'],
                 $validated['notes'] ?? null,
+                $validated['board_id'] ?? null,
+                $enrollmentIds === [] ? null : $enrollmentIds,
             );
         } catch (\InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
