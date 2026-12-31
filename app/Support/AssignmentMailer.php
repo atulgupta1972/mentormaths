@@ -193,21 +193,11 @@ class AssignmentMailer
         string $dueDate,
         ?string $notes = null,
     ): array {
-        $counts = ['sent' => 0, 'skipped' => 0, 'failed' => 0];
+        $counts = self::emptyBulkCounts();
 
         foreach ($students as $student) {
             $result = self::sendAssigned($student, $worksheet, $dueDate, $notes);
-
-            if ($result['sent']) {
-                $counts['sent']++;
-                if (! empty($result['via_log'])) {
-                    $counts['via_log'] = true;
-                }
-            } elseif ($result['error'] === 'no_email') {
-                $counts['skipped']++;
-            } else {
-                $counts['failed']++;
-            }
+            self::mergeStudentMailResult($counts, $result);
         }
 
         return $counts;
@@ -222,7 +212,7 @@ class AssignmentMailer
         string $dueDate,
         ?string $notes = null,
     ): array {
-        $counts = ['sent' => 0, 'skipped' => 0, 'failed' => 0];
+        $counts = self::emptyBulkCounts();
 
         foreach ($worksheetsByStudentId as $studentId => $worksheets) {
             if ($worksheets === []) {
@@ -238,20 +228,77 @@ class AssignmentMailer
             }
 
             $result = self::sendAssignedMany($student, $worksheets, $dueDate, $notes);
-
-            if ($result['sent']) {
-                $counts['sent']++;
-                if (! empty($result['via_log'])) {
-                    $counts['via_log'] = true;
-                }
-            } elseif ($result['error'] === 'no_email') {
-                $counts['skipped']++;
-            } else {
-                $counts['failed']++;
-            }
+            self::mergeStudentMailResult($counts, $result);
         }
 
         return $counts;
+    }
+
+    /**
+     * @return array{sent: int, skipped: int, failed: int, whatsapp_sent: int, whatsapp_failed: int, whatsapp_skipped: int, whatsapp_manual: list<array<string, mixed>>}
+     */
+    private static function emptyBulkCounts(): array
+    {
+        return [
+            'sent' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+            'whatsapp_sent' => 0,
+            'whatsapp_failed' => 0,
+            'whatsapp_skipped' => 0,
+            'whatsapp_manual' => [],
+        ];
+    }
+
+    /**
+     * @param  array{sent: int, skipped: int, failed: int, whatsapp_sent: int, whatsapp_failed: int, whatsapp_skipped: int, whatsapp_manual: list<array<string, mixed>>}  $counts
+     * @param  array{sent: bool, email: ?string, error: ?string, whatsapp?: array<string, mixed>}  $result
+     */
+    private static function mergeStudentMailResult(array &$counts, array $result): void
+    {
+        if ($result['sent']) {
+            $counts['sent']++;
+            if (! empty($result['via_log'])) {
+                $counts['via_log'] = true;
+            }
+        } elseif ($result['error'] === 'no_email') {
+            $counts['skipped']++;
+        } else {
+            $counts['failed']++;
+        }
+
+        self::mergeWhatsAppBulkResult($counts, $result['whatsapp'] ?? null);
+    }
+
+    /**
+     * @param  array{sent: int, skipped: int, failed: int, whatsapp_sent: int, whatsapp_failed: int, whatsapp_skipped: int, whatsapp_manual: list<array<string, mixed>>}  $counts
+     * @param  array<string, mixed>|null  $whatsapp
+     */
+    private static function mergeWhatsAppBulkResult(array &$counts, ?array $whatsapp): void
+    {
+        if (! is_array($whatsapp)) {
+            return;
+        }
+
+        $counts['whatsapp_sent'] += (int) ($whatsapp['sent_count'] ?? 0);
+        $counts['whatsapp_failed'] += (int) ($whatsapp['failed_count'] ?? 0);
+        $counts['whatsapp_skipped'] += (int) ($whatsapp['skipped_count'] ?? 0);
+
+        foreach ($whatsapp['results'] ?? [] as $row) {
+            if (! is_array($row) || ($row['sent'] ?? false)) {
+                continue;
+            }
+
+            if (($row['error'] ?? null) !== 'manual') {
+                continue;
+            }
+
+            $counts['whatsapp_manual'][] = [
+                'mobile' => $row['mobile'] ?? '',
+                'label' => $row['label'] ?? 'WhatsApp',
+                'message' => $row['message'] ?? '',
+            ];
+        }
     }
 
     public static function resolveStudentEmail(Student $student): ?string
@@ -326,11 +373,15 @@ class AssignmentMailer
     }
 
     /**
-     * @param  array{sent: int, skipped: int, failed: int}  $counts
+     * @param  array{sent: int, skipped: int, failed: int, whatsapp_sent?: int, whatsapp_failed?: int, whatsapp_skipped?: int, whatsapp_manual?: list<array<string, mixed>>}  $counts
      */
     public static function flashSuffixForBulk(array $counts): ?string
     {
-        if ($counts['sent'] === 0 && $counts['skipped'] === 0 && $counts['failed'] === 0) {
+        $whatsappSent = (int) ($counts['whatsapp_sent'] ?? 0);
+        $whatsappManual = count($counts['whatsapp_manual'] ?? []);
+
+        if ($counts['sent'] === 0 && $counts['skipped'] === 0 && $counts['failed'] === 0
+            && $whatsappSent === 0 && $whatsappManual === 0 && ($counts['whatsapp_failed'] ?? 0) === 0) {
             return null;
         }
 
@@ -340,12 +391,24 @@ class AssignmentMailer
             $parts[] = "{$counts['sent']} email".($counts['sent'] === 1 ? '' : 's').' sent';
         }
 
+        if ($whatsappSent > 0) {
+            $parts[] = "{$whatsappSent} WhatsApp sent";
+        }
+
+        if ($whatsappManual > 0) {
+            $parts[] = "{$whatsappManual} WhatsApp ready to send (use the green bar below)";
+        }
+
         if ($counts['skipped'] > 0) {
             $parts[] = "{$counts['skipped']} skipped (no deliverable email on file)";
         }
 
+        if (($counts['whatsapp_failed'] ?? 0) > 0) {
+            $parts[] = "{$counts['whatsapp_failed']} WhatsApp failed";
+        }
+
         if ($counts['failed'] > 0) {
-            $parts[] = "{$counts['failed']} failed to send";
+            $parts[] = "{$counts['failed']} email failed";
         }
 
         return ' '.implode('; ', $parts).'.';

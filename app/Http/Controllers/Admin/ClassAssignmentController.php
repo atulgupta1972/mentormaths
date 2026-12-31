@@ -8,6 +8,7 @@ use App\Models\GradeLevel;
 use App\Services\AdminGradeContext;
 use App\Services\ClassAssignmentService;
 use App\Support\AssignmentMailer;
+use App\Support\WhatsApp\WhatsAppSender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -95,16 +96,26 @@ class ClassAssignmentController extends Controller
 
         $message .= AssignmentMailer::flashSuffixForBulk($emailCounts) ?? '';
 
+        $manualWhatsApp = $emailCounts['whatsapp_manual'] ?? [];
+
+        if (($emailCounts['whatsapp_sent'] ?? 0) === 0 && $manualWhatsApp === [] && $studentCount > 0) {
+            $warnings[] = WhatsAppSender::canAutoSend()
+                ? 'No WhatsApp sent — tick Notify on parent mobile(s) for each student and Save notification settings.'
+                : 'WhatsApp auto-send is off on the server (WHATSAPP_ENABLED=true, WHATSAPP_DRIVER=meta). Use the green copy bar when it appears, or enable Meta on the server.';
+        }
+
+        if ($emailCounts['skipped'] > 0 && $emailCounts['sent'] === 0 && $studentCount > 0) {
+            $warnings[] = 'Add student emails on student profiles to notify by email.';
+        }
+
         $redirect = back()->with('success', $message);
 
         if ($warnings !== []) {
             $redirect = $redirect->with('warning', implode(' ', $warnings));
         }
 
-        if ($emailCounts['skipped'] > 0 && $emailCounts['sent'] === 0 && $studentCount > 0) {
-            $extra = 'Add student emails on their profiles to notify by email.';
-            $existing = $warnings !== [] ? implode(' ', $warnings).' ' : '';
-            $redirect = $redirect->with('warning', $existing.$extra);
+        if ($manualWhatsApp !== []) {
+            $redirect = $redirect->with('whatsapp_notifications', $manualWhatsApp);
         }
 
         return $redirect;

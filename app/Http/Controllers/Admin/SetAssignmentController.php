@@ -266,6 +266,12 @@ class SetAssignmentController extends Controller
             $warnings[] = 'MAIL_MAILER=log on server — emails are not delivered. Set SMTP in .env and run php artisan config:cache.';
         }
 
+        $manualWhatsApp = $emailCounts['whatsapp_manual'] ?? [];
+
+        if ($manualWhatsApp !== []) {
+            $redirect = $redirect->with('whatsapp_notifications', $manualWhatsApp);
+        }
+
         if ($warnings !== []) {
             $redirect = $redirect->with('warning', implode(' ', $warnings));
         }
@@ -329,6 +335,12 @@ class SetAssignmentController extends Controller
         }
         if ($emailCounts['via_log'] ?? false) {
             $warnings[] = 'MAIL_MAILER=log on server — emails are not delivered. Set SMTP in .env and run php artisan config:cache.';
+        }
+
+        $manualWhatsApp = $emailCounts['whatsapp_manual'] ?? [];
+
+        if ($manualWhatsApp !== []) {
+            $redirect = $redirect->with('whatsapp_notifications', $manualWhatsApp);
         }
 
         if ($warnings !== []) {

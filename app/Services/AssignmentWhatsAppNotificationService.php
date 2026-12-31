@@ -80,7 +80,9 @@ class AssignmentWhatsAppNotificationService
         }
 
         $questionCount = (int) ($worksheet->questions_count ?? 0);
-        $kindLabel = $worksheet->isChapterScope() ? 'Test' : 'Practice';
+        $kindLabel = $worksheet->isMmwp()
+            ? 'MMWP word problems'
+            : ($worksheet->isChapterScope() ? 'Test' : 'Practice');
         $scopeLine = $this->scopeLine($worksheet);
         $timeEstimate = $this->estimateTimeLabel($worksheet, $questionCount);
         $dueLabel = Carbon::parse($dueDate)->format('d M Y');
@@ -229,7 +231,9 @@ class AssignmentWhatsAppNotificationService
             }
 
             $questionCount = (int) ($worksheet->questions_count ?? 0);
-            $kindLabel = $worksheet->isChapterScope() ? 'Test' : 'Practice';
+            $kindLabel = $worksheet->isMmwp()
+            ? 'MMWP word problems'
+            : ($worksheet->isChapterScope() ? 'Test' : 'Practice');
             $scope = $this->scopeLine($worksheet);
             $timeEstimate = $this->estimateTimeLabel($worksheet, $questionCount);
             [$minMinutes, $maxMinutes] = $this->estimateTimeRange($worksheet, $questionCount);
