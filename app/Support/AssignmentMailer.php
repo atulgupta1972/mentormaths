@@ -142,13 +142,13 @@ class AssignmentMailer
             ];
         }
 
-        $adminEmail = RegistrationMailer::resolveAdminNotifyEmail();
-
         try {
             $pending = Mail::to($email);
 
-            if ($adminEmail && strcasecmp($adminEmail, $email) !== 0) {
-                $pending->cc($adminEmail);
+            $ccEmails = self::collectAssignmentCcEmails($student, $email);
+
+            if ($ccEmails !== []) {
+                $pending->cc($ccEmails);
             }
 
             $pending->send(new AssignmentAssigned($student, $worksheets, $dueDate, $notes));
@@ -301,6 +301,74 @@ class AssignmentMailer
         }
     }
 
+    /**
+     * @return list<string>
+     */
+    public static function collectAssignmentCcEmails(Student $student, string $primaryTo): array
+    {
+        $ccs = [];
+
+        $push = function (?string $address) use (&$ccs, $primaryTo): void {
+            if (! self::isDeliverableEmail($address)) {
+                return;
+            }
+
+            if (strcasecmp($address, $primaryTo) === 0) {
+                return;
+            }
+
+            foreach ($ccs as $existing) {
+                if (strcasecmp($existing, $address) === 0) {
+                    return;
+                }
+            }
+
+            $ccs[] = $address;
+        };
+
+        $push(RegistrationMailer::resolveAdminNotifyEmail());
+        $push(self::resolveMentorCcEmail($student));
+
+        if ($student->notify_parent1_email) {
+            $push($student->parent1_email);
+        }
+
+        if ($student->notify_parent2_email) {
+            $push($student->parent2_email);
+        }
+
+        $student->loadMissing('user');
+        $push($student->user?->email);
+        $push($student->email);
+
+        return $ccs;
+    }
+
+    public static function resolveMentorCcEmail(Student $student): ?string
+    {
+        $student->loadMissing(['mentorUser', 'coachingClassTeacher']);
+
+        if ($student->mentorUser && self::isDeliverableEmail($student->mentorUser->email)) {
+            return $student->mentorUser->email;
+        }
+
+        if ($student->coachingClassTeacher) {
+            $teacherEmail = $student->coachingClassTeacher->email;
+            if (self::isDeliverableEmail($teacherEmail)) {
+                return $teacherEmail;
+            }
+
+            if ($student->coachingClassTeacher->user_id) {
+                $loginEmail = User::query()->whereKey($student->coachingClassTeacher->user_id)->value('email');
+                if (self::isDeliverableEmail($loginEmail)) {
+                    return $loginEmail;
+                }
+            }
+        }
+
+        return AccessCodeMailer::resolveMentorEmail($student);
+    }
+
     public static function resolveStudentEmail(Student $student): ?string
     {
         if (self::isDeliverableEmail($student->email)) {
@@ -353,7 +421,7 @@ class AssignmentMailer
             if (! empty($result['via_log'])) {
                 $emailPart .= ' (log mailer only — not delivered; set MAIL_MAILER=smtp in .env).';
             } else {
-                $emailPart .= ' (admin CC\'d).';
+                $emailPart .= ' (admin and mentor CC\'d when on file).';
             }
 
             $parts[] = $emailPart;

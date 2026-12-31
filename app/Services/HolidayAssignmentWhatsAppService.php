@@ -27,7 +27,7 @@ class HolidayAssignmentWhatsAppService
         ?string $notes,
     ): array {
         $message = $this->buildAnnounceMessage($holiday, $student, $worksheets, $dueDate, $notes);
-        $recipients = $this->contacts->recipientsForStudent($student);
+        $recipients = $this->contacts->recipientsForAssignment($student);
 
         if ($recipients === []) {
             return ['sent_count' => 0, 'failed_count' => 0, 'skipped_count' => 1, 'results' => []];
@@ -62,7 +62,7 @@ class HolidayAssignmentWhatsAppService
         }
 
         $message = $this->buildReminderMessage($recipient);
-        $contacts = $this->contacts->recipientsForStudent($student);
+        $contacts = $this->contacts->recipientsForAssignment($student);
 
         if ($contacts === []) {
             return ['sent_count' => 0, 'failed_count' => 0, 'skipped_count' => 1];

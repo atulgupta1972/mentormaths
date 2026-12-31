@@ -8,6 +8,9 @@ use App\Support\StudentIdentity;
 
 class StudentNotificationContactService
 {
+    public function __construct(
+        private StudentMentorService $mentorService,
+    ) {}
     /**
      * @return list<array{label: string, mobile: string, key: string}>
      */
@@ -39,6 +42,50 @@ class StudentNotificationContactService
     public function recipientsForProgressReport(Student $student): array
     {
         return $this->recipientsForStudent($student, includeTeacher: true);
+    }
+
+    /**
+     * Mentor / teacher + parents and student (per Notify ticks). Deduped by mobile.
+     *
+     * @return list<array{label: string, mobile: string, key: string}>
+     */
+    public function recipientsForAssignment(Student $student): array
+    {
+        $recipients = [];
+        $seen = [];
+
+        $add = function (string $key, string $label, ?string $mobile) use (&$recipients, &$seen): void {
+            if (! filled($mobile)) {
+                return;
+            }
+
+            $normalized = StudentIdentity::normalizeMobile($mobile);
+            if ($normalized === null || isset($seen[$normalized])) {
+                return;
+            }
+
+            $seen[$normalized] = true;
+            $recipients[] = [
+                'key' => $key,
+                'label' => $label,
+                'mobile' => $mobile,
+            ];
+        };
+
+        $mentor = $this->mentorService->resolve($student);
+        $add(
+            'mentor',
+            filled($mentor['name'] ?? null)
+                ? 'Mentor ('.$mentor['name'].')'
+                : ($mentor['label'] ?? 'Mentor'),
+            $mentor['mobile'] ?? null,
+        );
+
+        foreach ($this->recipientsForStudent($student) as $contact) {
+            $add($contact['key'], $contact['label'], $contact['mobile']);
+        }
+
+        return $this->appendCoachingTeacher($student, $recipients);
     }
 
     /**

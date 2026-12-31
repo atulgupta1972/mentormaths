@@ -34,7 +34,7 @@ class AssignmentWhatsAppNotificationService
         $dashboard = route('dashboard');
 
         $message = $this->buildMessage($student, $worksheet, $dueDate, $notes);
-        $recipients = $this->contactService->recipientsForStudent($student);
+        $recipients = $this->contactService->recipientsForAssignment($student);
 
         return array_map(fn (array $recipient) => [
             'mobile' => $recipient['mobile'],
@@ -158,7 +158,7 @@ class AssignmentWhatsAppNotificationService
         }
 
         $message = $this->buildMultiAssignmentMessage($student, $worksheets, $dueDate, $notes);
-        $recipients = $this->contactService->recipientsForStudent($student);
+        $recipients = $this->contactService->recipientsForAssignment($student);
         $dashboard = route('dashboard');
 
         return array_map(fn (array $recipient) => [
