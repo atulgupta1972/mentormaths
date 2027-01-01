@@ -25,6 +25,8 @@ const boardId = ref(props.filters.board_id ? String(props.filters.board_id) : ''
 const chapterId = ref(props.filters.syllabus_chapter_id ? String(props.filters.syllabus_chapter_id) : '');
 const worksheets = ref([]);
 const mmwpMeta = ref({ published_cases: 0, worksheet_count: 0, admin_url: null });
+const chapterYearMismatch = ref(false);
+const worksheetLoadError = ref('');
 const loadingWorksheets = ref(false);
 const assignWholeClass = ref(true);
 const selectedStudentIds = ref([]);
@@ -78,6 +80,7 @@ const loadWorksheets = async () => {
     }
 
     loadingWorksheets.value = true;
+    worksheetLoadError.value = '';
 
     try {
         const { data } = await axios.get(route('admin.holiday-assignments.worksheets'), {
@@ -93,9 +96,12 @@ const loadWorksheets = async () => {
             worksheet_count: data.mmwp_worksheet_count ?? 0,
             admin_url: data.mmwp_admin_url ?? null,
         };
+        chapterYearMismatch.value = Boolean(data.chapter_year_mismatch);
     } catch {
         worksheets.value = [];
         mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
+        chapterYearMismatch.value = false;
+        worksheetLoadError.value = 'Could not load published sets. Refresh the page or sign in again.';
     } finally {
         loadingWorksheets.value = false;
     }
@@ -129,6 +135,25 @@ watch(chapterId, () => {
 if (chapterId.value) {
     loadWorksheets();
 }
+
+watch(
+    () => props.chapters,
+    (list) => {
+        if (!chapterId.value) {
+            return;
+        }
+
+        const stillListed = list.some((chapter) => String(chapter.id) === chapterId.value);
+        if (!stillListed) {
+            chapterId.value = '';
+            worksheets.value = [];
+            mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
+            chapterYearMismatch.value = false;
+            form.worksheet_ids = [];
+        }
+    },
+    { immediate: true },
+);
 
 const toggleWorksheet = (id) => {
     const set = new Set(form.worksheet_ids);
@@ -303,7 +328,18 @@ const submit = () => {
                         </div>
 
                         <p v-if="loadingWorksheets" class="text-sm text-gray-500">Loading published sets…</p>
-                        <p v-else-if="!worksheets.length" class="text-sm text-gray-500">No published sets for this chapter.</p>
+                        <p v-else-if="worksheetLoadError" class="text-sm text-red-600">{{ worksheetLoadError }}</p>
+                        <p
+                            v-else-if="chapterYearMismatch"
+                            class="text-sm text-amber-800"
+                        >
+                            This chapter is not from the active academic year syllabus. Pick the chapter again from the
+                            dropdown ({{ activeYear?.name ?? 'current year' }}).
+                        </p>
+                        <p v-else-if="!worksheets.length" class="text-sm text-gray-500">
+                            No published sets for this chapter. If class assign shows tests for the same chapter,
+                            refresh after deploy; otherwise publish chapter tests / MMWP in admin first.
+                        </p>
 
                         <div v-else class="space-y-4">
                             <div v-if="worksheetGroups.practice.length" class="rounded-md border border-gray-200">

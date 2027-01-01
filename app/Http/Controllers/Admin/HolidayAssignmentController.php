@@ -86,7 +86,7 @@ class HolidayAssignmentController extends Controller
         ]);
 
         $chapterId = (int) $validated['syllabus_chapter_id'];
-        $chapter = SyllabusChapter::query()->find($chapterId);
+        $chapter = SyllabusChapter::query()->with('syllabusVersion')->find($chapterId);
 
         if ($chapter) {
             app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
@@ -106,6 +106,10 @@ class HolidayAssignmentController extends Controller
 
         $mmwpWorksheetCount = collect($worksheets)->where('category', 'mmwp')->count();
 
+        $activeYear = AcademicYear::active();
+        $chapterYearId = $chapter?->syllabusVersion?->academic_year_id;
+        $chapterYearMismatch = $activeYear && $chapterYearId && $chapterYearId !== $activeYear->id;
+
         return response()->json([
             'worksheets' => $worksheets,
             'mmwp_published_cases' => $mmwpPublishedCases,
@@ -113,6 +117,7 @@ class HolidayAssignmentController extends Controller
             'mmwp_admin_url' => $chapter && route()->has('admin.mmwp.index')
                 ? route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
                 : null,
+            'chapter_year_mismatch' => $chapterYearMismatch,
         ]);
     }
 
@@ -218,6 +223,11 @@ class HolidayAssignmentController extends Controller
         $versionQuery = SyllabusVersion::query()
             ->with('board:id,code')
             ->where('grade_level_id', $gradeLevelId);
+
+        $activeYear = AcademicYear::active();
+        if ($activeYear) {
+            $versionQuery->where('academic_year_id', $activeYear->id);
+        }
 
         if ($boardId) {
             $versionQuery->where('board_id', $boardId);

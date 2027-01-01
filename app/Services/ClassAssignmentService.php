@@ -165,6 +165,68 @@ class ClassAssignmentService
     }
 
     /**
+     * Holiday assignments use the same published-set rules as class assign.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function holidayWorksheetOptionsForChapter(SyllabusChapter $chapter): array
+    {
+        $chapter->loadMissing(['syllabusVersion.gradeLevel']);
+        $version = $chapter->syllabusVersion;
+
+        if (! $version) {
+            return [];
+        }
+
+        $block = collect($this->assignableChapters($version))->firstWhere('chapter_id', $chapter->id);
+
+        if (! $block) {
+            return [];
+        }
+
+        $rows = [];
+
+        $append = function (array $sets, string $category, string $kind) use (&$rows): void {
+            foreach ($sets as $set) {
+                $rows[] = [
+                    'id' => $set['id'],
+                    'set_code' => $set['set_code'],
+                    'tier_label' => $set['tier_label'],
+                    'scope_label' => PracticeSetScope::label($set['scope'] ?? PracticeSetScope::TOPIC),
+                    'category' => $category,
+                    'is_mmwp' => (bool) ($set['is_mmwp'] ?? false),
+                    'mmwp_test_number' => $set['mmwp_test_number'] ?? null,
+                    'kind' => $kind,
+                    'question_count' => (int) ($set['questions_count'] ?? 0),
+                    'chapter_name' => null,
+                ];
+            }
+        };
+
+        $append($block['topic_sets'] ?? [], 'practice', 'Practice');
+        $append($block['mmwp_sets'] ?? [], 'mmwp', 'MMWP word problems');
+        $append($block['chapter_tests'] ?? [], 'chapter_test', 'Chapter test');
+
+        $order = ['practice' => 1, 'mmwp' => 2, 'chapter_test' => 3, 'written' => 4];
+
+        return collect($rows)
+            ->sort(function (array $left, array $right) use ($order) {
+                $byCategory = ($order[$left['category']] ?? 9) <=> ($order[$right['category']] ?? 9);
+                if ($byCategory !== 0) {
+                    return $byCategory;
+                }
+
+                if ($left['category'] === 'mmwp' && $right['category'] === 'mmwp') {
+                    return ($left['mmwp_test_number'] ?? 1) <=> ($right['mmwp_test_number'] ?? 1);
+                }
+
+                return strcmp((string) $left['set_code'], (string) $right['set_code']);
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
      * @param  list<int>  $worksheetIds
      * @return array{
      *     assigned: int,

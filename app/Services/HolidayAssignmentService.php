@@ -13,7 +13,6 @@ use App\Models\StudentEnrollment;
 use App\Models\SyllabusChapter;
 use App\Models\User;
 use App\Models\Worksheet;
-use App\Support\WorksheetPurpose;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +21,7 @@ class HolidayAssignmentService
     public function __construct(
         private SetAssignmentService $setAssignments,
         private HolidayAssignmentWhatsAppService $whatsApp,
+        private ClassAssignmentService $classAssignments,
     ) {}
 
     public function nextCode(): string
@@ -220,70 +220,13 @@ class HolidayAssignmentService
             return [];
         }
 
-        $query = Worksheet::query()
-            ->with(['chapter:id,name', 'topic:id,name,syllabus_chapter_id'])
-            ->withCount('questions')
-            ->where('status', Worksheet::STATUS_PUBLISHED)
-            ->where(function ($q) use ($syllabusChapterId) {
-                $q->where('syllabus_chapter_id', $syllabusChapterId)
-                    ->orWhereHas('topic', fn ($t) => $t->where('syllabus_chapter_id', $syllabusChapterId));
-            })
-            ->where(function ($q) {
-                $q->whereNull('purpose')
-                    ->orWhere('purpose', WorksheetPurpose::STANDARD);
-            });
+        $chapter = SyllabusChapter::query()->find($syllabusChapterId);
 
-        if ($gradeLevelId) {
-            $query->where(function ($q) use ($gradeLevelId) {
-                $q->whereHas('chapter.syllabusVersion', fn ($v) => $v->where('grade_level_id', $gradeLevelId))
-                    ->orWhereHas('topic.chapter.syllabusVersion', fn ($v) => $v->where('grade_level_id', $gradeLevelId));
-            });
+        if (! $chapter) {
+            return [];
         }
 
-        $rows = $query->get()->map(function (Worksheet $ws) {
-            $category = match (true) {
-                $ws->isMmwp() => 'mmwp',
-                $ws->isWritten() => 'written',
-                $ws->isChapterScope() => 'chapter_test',
-                default => 'practice',
-            };
-
-            return [
-                'id' => $ws->id,
-                'set_code' => $ws->set_code,
-                'tier_label' => $ws->tier_label,
-                'scope_label' => $ws->scopeLabel(),
-                'category' => $category,
-                'is_mmwp' => $ws->isMmwp(),
-                'mmwp_test_number' => $ws->mmwp_test_number ? (int) $ws->mmwp_test_number : null,
-                'kind' => match ($category) {
-                    'mmwp' => 'MMWP word problems',
-                    'chapter_test' => 'Chapter test',
-                    'written' => 'Written',
-                    default => 'Practice',
-                },
-                'question_count' => (int) $ws->questions_count,
-                'chapter_name' => $ws->chapter?->name ?? $ws->topic?->chapter?->name,
-            ];
-        });
-
-        $order = ['practice' => 1, 'mmwp' => 2, 'chapter_test' => 3, 'written' => 4];
-
-        return $rows
-            ->sort(function (array $left, array $right) use ($order) {
-                $byCategory = ($order[$left['category']] ?? 9) <=> ($order[$right['category']] ?? 9);
-                if ($byCategory !== 0) {
-                    return $byCategory;
-                }
-
-                if ($left['category'] === 'mmwp' && $right['category'] === 'mmwp') {
-                    return ($left['mmwp_test_number'] ?? 1) <=> ($right['mmwp_test_number'] ?? 1);
-                }
-
-                return strcmp((string) $left['set_code'], (string) $right['set_code']);
-            })
-            ->values()
-            ->all();
+        return $this->classAssignments->holidayWorksheetOptionsForChapter($chapter);
     }
 
     public function syncLinkFromAssignment(SetAssignment $assignment): void
