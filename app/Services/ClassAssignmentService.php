@@ -641,8 +641,12 @@ class ClassAssignmentService
         return ExamPlanService::chapterLabel($chapter);
     }
 
-    private function worksheetGradeLevel(Worksheet $worksheet): ?GradeLevel
+    private function worksheetGradeLevel(Worksheet $worksheet, int $depth = 0): ?GradeLevel
     {
+        if ($depth > 5) {
+            return null;
+        }
+
         if ($worksheet->isCatchUp()) {
             $worksheet->loadMissing([
                 'catchUpParent.topic.chapter.syllabusVersion.gradeLevel',
@@ -650,7 +654,7 @@ class ClassAssignmentService
             ]);
 
             if ($worksheet->catchUpParent) {
-                return $this->worksheetGradeLevel($worksheet->catchUpParent);
+                return $this->worksheetGradeLevel($worksheet->catchUpParent, $depth + 1);
             }
         }
 

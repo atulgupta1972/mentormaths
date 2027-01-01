@@ -81,52 +81,73 @@ class HolidayAssignmentController extends Controller
 
     public function worksheets(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
-            'syllabus_chapter_id' => ['required', 'integer', 'exists:syllabus_chapters,id'],
-        ]);
+        try {
+            $validated = $request->validate([
+                'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
+                'syllabus_chapter_id' => ['required', 'integer', 'exists:syllabus_chapters,id'],
+            ]);
 
-        $chapterId = (int) $validated['syllabus_chapter_id'];
-        $chapter = SyllabusChapter::query()->with('syllabusVersion')->find($chapterId);
+            $chapterId = (int) $validated['syllabus_chapter_id'];
+            $chapter = SyllabusChapter::query()->with('syllabusVersion')->find($chapterId);
 
-        if ($chapter) {
-            try {
-                app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
-            } catch (\Throwable $exception) {
-                Log::warning('holiday-assignments.worksheets: MMWP sync failed', [
-                    'syllabus_chapter_id' => $chapter->id,
-                    'message' => $exception->getMessage(),
-                ]);
+            if ($chapter) {
+                try {
+                    app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
+                } catch (\Throwable $exception) {
+                    Log::warning('holiday-assignments.worksheets: MMWP sync failed', [
+                        'syllabus_chapter_id' => $chapter->id,
+                        'message' => $exception->getMessage(),
+                    ]);
+                }
             }
+
+            $worksheets = $this->holidayAssignments->publishedWorksheetsForChapter(
+                (int) $validated['grade_level_id'],
+                $chapterId,
+            );
+
+            $mmwpPublishedCases = 0;
+            if ($chapter) {
+                try {
+                    $mmwpPublishedCases = MmwpCase::query()
+                        ->where('syllabus_chapter_id', $chapter->id)
+                        ->where('status', MmwpCase::STATUS_PUBLISHED)
+                        ->count();
+                } catch (\Throwable) {
+                    $mmwpPublishedCases = 0;
+                }
+            }
+
+            $mmwpWorksheetCount = collect($worksheets)->where('category', 'mmwp')->count();
+
+            $activeYear = AcademicYear::active();
+            $chapterYearId = $chapter?->syllabusVersion?->academic_year_id;
+            $chapterYearMismatch = $activeYear && $chapterYearId && $chapterYearId !== $activeYear->id;
+
+            return response()->json([
+                'worksheets' => $worksheets,
+                'mmwp_published_cases' => $mmwpPublishedCases,
+                'mmwp_worksheet_count' => $mmwpWorksheetCount,
+                'mmwp_admin_url' => $chapter
+                    ? url('/admin/mmwp?syllabus_chapter_id='.$chapter->id)
+                    : null,
+                'chapter_year_mismatch' => $chapterYearMismatch,
+            ]);
+        } catch (\Throwable $exception) {
+            Log::error('holiday-assignments.worksheets failed', [
+                'message' => $exception->getMessage(),
+                'user_id' => $request->user()?->id,
+            ]);
+
+            return response()->json([
+                'worksheets' => [],
+                'mmwp_published_cases' => 0,
+                'mmwp_worksheet_count' => 0,
+                'mmwp_admin_url' => null,
+                'chapter_year_mismatch' => false,
+                'error' => 'Could not load worksheets for this chapter.',
+            ], 500);
         }
-
-        $worksheets = $this->holidayAssignments->publishedWorksheetsForChapter(
-            (int) $validated['grade_level_id'],
-            $chapterId,
-        );
-
-        $mmwpPublishedCases = $chapter
-            ? MmwpCase::query()
-                ->where('syllabus_chapter_id', $chapter->id)
-                ->where('status', MmwpCase::STATUS_PUBLISHED)
-                ->count()
-            : 0;
-
-        $mmwpWorksheetCount = collect($worksheets)->where('category', 'mmwp')->count();
-
-        $activeYear = AcademicYear::active();
-        $chapterYearId = $chapter?->syllabusVersion?->academic_year_id;
-        $chapterYearMismatch = $activeYear && $chapterYearId && $chapterYearId !== $activeYear->id;
-
-        return response()->json([
-            'worksheets' => $worksheets,
-            'mmwp_published_cases' => $mmwpPublishedCases,
-            'mmwp_worksheet_count' => $mmwpWorksheetCount,
-            'mmwp_admin_url' => $chapter
-                ? url('/admin/mmwp?syllabus_chapter_id='.$chapter->id)
-                : null,
-            'chapter_year_mismatch' => $chapterYearMismatch,
-        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -168,6 +189,17 @@ class HolidayAssignmentController extends Controller
             );
         } catch (\InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('holiday-assignments.store failed', [
+                'message' => $e->getMessage(),
+                'code' => $validated['code'] ?? null,
+                'user_id' => $request->user()?->id,
+            ]);
+
+            return back()->withInput()->with(
+                'error',
+                'Could not create the holiday assignment. If this persists, run migrations on the server and check storage/logs/laravel.log.',
+            );
         }
 
         $wa = $result['whatsapp'];

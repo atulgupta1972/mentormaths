@@ -130,6 +130,76 @@ class HolidayAssignmentTest extends TestCase
             ->assertJsonPath('worksheets.0.category', 'chapter_test');
     }
 
+    public function test_admin_can_create_holiday_assignment_for_whole_class(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $year = AcademicYear::query()->create([
+            'name' => '2026-27',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2027-02-28',
+            'is_active' => true,
+        ]);
+        $board = Board::query()->create(['code' => 'CBSE', 'name' => 'CBSE', 'is_active' => true]);
+        $grade = GradeLevel::query()->create(['name' => 'Class 5', 'sort_order' => 5, 'is_active' => true]);
+        $subject = Subject::query()->create(['code' => 'MATHS', 'name' => 'Mathematics']);
+        $syllabus = SyllabusVersion::query()->create([
+            'academic_year_id' => $year->id,
+            'grade_level_id' => $grade->id,
+            'board_id' => $board->id,
+            'subject_id' => $subject->id,
+        ]);
+        $chapter = SyllabusChapter::query()->create([
+            'syllabus_version_id' => $syllabus->id,
+            'chapter_number' => '2',
+            'name' => 'Fractions',
+            'sort_order' => 2,
+        ]);
+
+        $student = Student::query()->create([
+            'name' => 'Holiday Pupil',
+            'parent1_name' => 'Parent',
+            'parent1_mobile' => '9876543210',
+            'school_name' => 'School',
+        ]);
+
+        StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+
+        $worksheet = Worksheet::query()->create([
+            'title' => 'Starter',
+            'set_number' => 1,
+            'set_code' => 'SF521',
+            'tier' => PracticeSetTier::STARTER,
+            'scope' => PracticeSetScope::TOPIC,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => Worksheet::STATUS_PUBLISHED,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.holiday-assignments.store'), [
+                'code' => 'HA-01',
+                'grade_level_id' => $grade->id,
+                'board_id' => $board->id,
+                'syllabus_chapter_id' => $chapter->id,
+                'worksheet_ids' => [$worksheet->id],
+                'due_date' => now()->addWeek()->toDateString(),
+                'send_whatsapp' => false,
+            ])
+            ->assertRedirect(route('admin.holiday-assignments.index'));
+
+        $this->assertDatabaseHas('holiday_assignments', ['code' => 'HA-01']);
+        $this->assertDatabaseHas('set_assignments', [
+            'worksheet_id' => $worksheet->id,
+        ]);
+    }
+
     public function test_published_worksheets_for_chapter_mark_mmwp_category(): void
     {
         $year = AcademicYear::query()->create([

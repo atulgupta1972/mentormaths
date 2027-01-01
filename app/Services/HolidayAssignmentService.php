@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Models\Worksheet;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class HolidayAssignmentService
 {
@@ -81,11 +82,8 @@ class HolidayAssignmentService
             $notes,
         ])));
 
-        $whatsappSummary = [
-            'sent_count' => 0,
-            'failed_count' => 0,
-            'skipped_count' => 0,
-        ];
+        /** @var list<array{recipient: HolidayAssignmentRecipient, student: \App\Models\Student, worksheets: list<Worksheet>}> $announceQueue */
+        $announceQueue = [];
 
         $holiday = DB::transaction(function () use (
             $actor,
@@ -99,8 +97,7 @@ class HolidayAssignmentService
             $enrollments,
             $dueDate,
             $campaignNotes,
-            $sendWhatsApp,
-            &$whatsappSummary,
+            &$announceQueue,
         ) {
             $holiday = HolidayAssignment::query()->create([
                 'code' => $code,
@@ -135,7 +132,6 @@ class HolidayAssignmentService
                         $actor,
                         $dueDate,
                         $campaignNotes,
-                        effectiveSyllabusChapterId: $chapter?->id,
                     );
 
                     HolidayAssignmentLink::query()->create([
@@ -148,11 +144,34 @@ class HolidayAssignmentService
                     $assignedSets[] = $worksheet;
                 }
 
-                if ($sendWhatsApp && $enrollment->student) {
+                $student = $enrollment->student;
+                if ($student) {
+                    $announceQueue[] = [
+                        'recipient' => $recipient,
+                        'student' => $student,
+                        'worksheets' => $assignedSets,
+                    ];
+                }
+            }
+
+            return $holiday;
+        });
+
+        $whatsappSummary = [
+            'sent_count' => 0,
+            'failed_count' => 0,
+            'skipped_count' => 0,
+        ];
+
+        if ($sendWhatsApp) {
+            $holidayForMessage = $holiday->fresh(['syllabusChapter', 'gradeLevel', 'board']);
+
+            foreach ($announceQueue as $row) {
+                try {
                     $result = $this->whatsApp->sendAnnounce(
-                        $holiday->fresh(['syllabusChapter', 'gradeLevel', 'board']),
-                        $enrollment->student,
-                        $assignedSets,
+                        $holidayForMessage,
+                        $row['student'],
+                        $row['worksheets'],
                         $dueDate,
                         $notes,
                     );
@@ -161,13 +180,18 @@ class HolidayAssignmentService
                     $whatsappSummary['skipped_count'] += (int) ($result['skipped_count'] ?? 0);
 
                     if (($result['sent_count'] ?? 0) > 0) {
-                        $recipient->update(['last_reminder_at' => now()]);
+                        $row['recipient']->update(['last_reminder_at' => now()]);
                     }
+                } catch (\Throwable $exception) {
+                    Log::warning('holiday-assignment: WhatsApp announce failed', [
+                        'holiday_assignment_id' => $holiday->id,
+                        'student_id' => $row['student']->id,
+                        'message' => $exception->getMessage(),
+                    ]);
+                    $whatsappSummary['failed_count']++;
                 }
             }
-
-            return $holiday;
-        });
+        }
 
         return [
             'holiday_assignment' => $holiday->fresh(['gradeLevel', 'board', 'syllabusChapter', 'worksheets']),
