@@ -14,6 +14,8 @@ use App\Models\SyllabusVersion;
 use App\Services\AdminGradeContext;
 use App\Services\HolidayAssignmentService;
 use App\Services\MmwpService;
+use App\Support\AssignmentMailer;
+use App\Support\WhatsApp\WhatsAppSender;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -223,14 +225,43 @@ class HolidayAssignmentController extends Controller
         }
 
         $wa = $result['whatsapp'];
+        $manualWhatsApp = AssignmentMailer::extractManualWhatsAppRows($wa);
         $msg = "Holiday Assignment {$result['holiday_assignment']->code} created for {$result['assigned_students']} student(s).";
+
         if (($wa['sent_count'] ?? 0) > 0) {
             $msg .= " WhatsApp sent to {$wa['sent_count']} recipient(s).";
         }
 
-        return redirect()
+        if ($manualWhatsApp !== []) {
+            $msg .= ' '.count($manualWhatsApp).' WhatsApp message(s) ready to copy — use the green bar below.';
+        }
+
+        $warnings = [];
+        $sendWhatsApp = (bool) ($validated['send_whatsapp'] ?? true);
+
+        if ($sendWhatsApp && ($wa['sent_count'] ?? 0) === 0 && $manualWhatsApp === [] && $result['assigned_students'] > 0) {
+            $warnings[] = WhatsAppSender::canAutoSend()
+                ? 'No WhatsApp sent — add parent mobiles on student profiles and enable Notify on parent mobile(s).'
+                : 'WhatsApp auto-send is off on the server (WHATSAPP_ENABLED=true, WHATSAPP_DRIVER=meta). Copy messages from the green bar when it appears.';
+        }
+
+        if ($sendWhatsApp && ($wa['failed_count'] ?? 0) > 0) {
+            $warnings[] = "{$wa['failed_count']} WhatsApp recipient(s) had invalid numbers or send errors — check Admin → WhatsApp outbox.";
+        }
+
+        $redirect = redirect()
             ->route('admin.holiday-assignments.index')
             ->with('success', $msg);
+
+        if ($warnings !== []) {
+            $redirect = $redirect->with('warning', implode(' ', $warnings));
+        }
+
+        if ($manualWhatsApp !== []) {
+            $redirect = $redirect->with('whatsapp_notifications', $manualWhatsApp);
+        }
+
+        return $redirect;
     }
 
     public function show(HolidayAssignment $holidayAssignment): Response

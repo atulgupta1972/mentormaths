@@ -441,6 +441,45 @@ class AssignmentMailer
     }
 
     /**
+     * Manual-driver WhatsApp rows for the green copy bar (class assign + holiday assign).
+     *
+     * @param  array<string, mixed>|null  $whatsapp
+     * @return list<array{mobile: string, label: string, message: string}>
+     */
+    public static function extractManualWhatsAppRows(?array $whatsapp): array
+    {
+        if (! is_array($whatsapp)) {
+            return [];
+        }
+
+        $rows = [];
+
+        foreach ($whatsapp['results'] ?? [] as $row) {
+            if (! is_array($row) || ($row['sent'] ?? false)) {
+                continue;
+            }
+
+            if (($row['error'] ?? null) !== 'manual') {
+                continue;
+            }
+
+            $message = trim((string) ($row['message'] ?? ''));
+
+            if ($message === '') {
+                continue;
+            }
+
+            $rows[] = [
+                'mobile' => (string) ($row['mobile'] ?? $row['to'] ?? ''),
+                'label' => (string) ($row['label'] ?? 'WhatsApp'),
+                'message' => $message,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param  array{sent: int, skipped: int, failed: int, whatsapp_sent?: int, whatsapp_failed?: int, whatsapp_skipped?: int, whatsapp_manual?: list<array<string, mixed>>}  $counts
      */
     public static function flashSuffixForBulk(array $counts): ?string

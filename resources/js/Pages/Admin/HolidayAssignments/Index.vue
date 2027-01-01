@@ -11,6 +11,7 @@ defineProps({
 
 const page = usePage();
 const flashSuccess = computed(() => page.props.flash?.success);
+const flashWarning = computed(() => page.props.flash?.warning);
 </script>
 
 <template>
@@ -38,6 +39,13 @@ const flashSuccess = computed(() => page.props.flash?.success);
                     class="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
                 >
                     {{ flashSuccess }}
+                </div>
+
+                <div
+                    v-if="flashWarning"
+                    class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                >
+                    {{ flashWarning }}
                 </div>
 
                 <div class="overflow-hidden rounded-lg bg-white shadow ring-1 ring-gray-200">

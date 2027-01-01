@@ -17,6 +17,7 @@ use App\Models\SyllabusVersion;
 use App\Models\User;
 use App\Models\Worksheet;
 use App\Services\HolidayAssignmentService;
+use App\Support\AssignmentMailer;
 use App\Support\PracticeSetScope;
 use App\Support\PracticeSetTier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -25,6 +26,31 @@ use Tests\TestCase;
 class HolidayAssignmentTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_extract_manual_whatsapp_rows_from_send_results(): void
+    {
+        $rows = AssignmentMailer::extractManualWhatsAppRows([
+            'sent_count' => 0,
+            'results' => [
+                [
+                    'sent' => false,
+                    'error' => 'manual',
+                    'mobile' => '919876543210',
+                    'label' => 'Parent 1',
+                    'message' => 'Holiday Assignment HA-01',
+                ],
+                [
+                    'sent' => true,
+                    'mobile' => '919876543211',
+                    'message' => 'Sent',
+                ],
+            ],
+        ]);
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('919876543210', $rows[0]['mobile']);
+        $this->assertStringContainsString('HA-01', $rows[0]['message']);
+    }
 
     public function test_next_code_starts_at_ha_01_and_increments(): void
     {

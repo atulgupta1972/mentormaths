@@ -26,6 +26,10 @@ class HolidayAssignmentWhatsAppService
         string $dueDate,
         ?string $notes,
     ): array {
+        foreach ($worksheets as $worksheet) {
+            $worksheet->loadMissing(['chapter:id,name', 'topic:id,name,syllabus_chapter_id']);
+        }
+
         $message = $this->buildAnnounceMessage($holiday, $student, $worksheets, $dueDate, $notes);
         $recipients = $this->contacts->recipientsForAssignment($student);
 

@@ -161,6 +161,7 @@ class HolidayAssignmentService
             'sent_count' => 0,
             'failed_count' => 0,
             'skipped_count' => 0,
+            'results' => [],
         ];
 
         if ($sendWhatsApp) {
@@ -178,6 +179,7 @@ class HolidayAssignmentService
                     $whatsappSummary['sent_count'] += (int) ($result['sent_count'] ?? 0);
                     $whatsappSummary['failed_count'] += (int) ($result['failed_count'] ?? 0);
                     $whatsappSummary['skipped_count'] += (int) ($result['skipped_count'] ?? 0);
+                    array_push($whatsappSummary['results'], ...($result['results'] ?? []));
 
                     if (($result['sent_count'] ?? 0) > 0) {
                         $row['recipient']->update(['last_reminder_at' => now()]);
