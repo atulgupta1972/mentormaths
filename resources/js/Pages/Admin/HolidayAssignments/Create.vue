@@ -24,6 +24,7 @@ const page = usePage();
 const boardId = ref(props.filters.board_id ? String(props.filters.board_id) : '');
 const chapterId = ref(props.filters.syllabus_chapter_id ? String(props.filters.syllabus_chapter_id) : '');
 const worksheets = ref([]);
+const mmwpMeta = ref({ published_cases: 0, worksheet_count: 0, admin_url: null });
 const loadingWorksheets = ref(false);
 const assignWholeClass = ref(true);
 const selectedStudentIds = ref([]);
@@ -71,6 +72,7 @@ const worksheetGroups = computed(() => {
 const loadWorksheets = async () => {
     if (!props.selectedGrade?.id || !chapterId.value) {
         worksheets.value = [];
+        mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
         form.worksheet_ids = [];
         return;
     }
@@ -82,11 +84,18 @@ const loadWorksheets = async () => {
             params: {
                 grade_level_id: props.selectedGrade.id,
                 syllabus_chapter_id: chapterId.value,
+                board_id: boardId.value || undefined,
             },
         });
         worksheets.value = data.worksheets ?? [];
+        mmwpMeta.value = {
+            published_cases: data.mmwp_published_cases ?? 0,
+            worksheet_count: data.mmwp_worksheet_count ?? 0,
+            admin_url: data.mmwp_admin_url ?? null,
+        };
     } catch {
         worksheets.value = [];
+        mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
     } finally {
         loadingWorksheets.value = false;
     }
@@ -112,6 +121,7 @@ watch(chapterId, () => {
         loadWorksheets();
     } else {
         worksheets.value = [];
+        mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
         form.worksheet_ids = [];
     }
 });
@@ -322,6 +332,24 @@ const submit = () => {
                                         </div>
                                     </li>
                                 </ul>
+                            </div>
+
+                            <div
+                                v-if="mmwpMeta.published_cases > 0 && !worksheetGroups.mmwp.length"
+                                class="rounded-md border border-amber-200 bg-amber-50/50 px-3 py-3 text-sm text-amber-950"
+                            >
+                                <p class="font-medium">MMWP word problems</p>
+                                <p class="mt-1 text-xs">
+                                    {{ mmwpMeta.published_cases }} published case(s) found but no assignable worksheet yet.
+                                    Open MMWP for this chapter and save — then refresh this page.
+                                </p>
+                                <a
+                                    v-if="mmwpMeta.admin_url"
+                                    :href="mmwpMeta.admin_url"
+                                    class="mt-2 inline-block text-xs font-medium text-amber-900 underline"
+                                >
+                                    Open MMWP for this chapter
+                                </a>
                             </div>
 
                             <div v-if="worksheetGroups.mmwp.length" class="rounded-md border border-amber-200">

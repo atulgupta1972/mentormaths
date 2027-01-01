@@ -4,13 +4,14 @@ namespace App\Models;
 
 use App\Support\PracticeSetScope;
 use App\Support\PracticeSetTier;
-use App\Support\WrittenSheetStatus;
 use App\Support\WorksheetDeliveryMode;
 use App\Support\WorksheetPurpose;
+use App\Support\WrittenSheetStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 
 class Worksheet extends Model
@@ -96,7 +97,11 @@ class Worksheet extends Model
 
     public function isMmwp(): bool
     {
-        return (string) $this->notes === 'mmwp';
+        if ((string) $this->notes === 'mmwp') {
+            return true;
+        }
+
+        return filled($this->mmwp_test_number) && $this->isChapterScope();
     }
 
     public function isFormula(): bool
@@ -111,6 +116,28 @@ class Worksheet extends Model
         }
 
         return str_starts_with(strtoupper((string) $this->set_code), 'MMP');
+    }
+
+    public function hasFillBlankSetCode(): bool
+    {
+        return preg_match('/^[SBC]F\d/', strtoupper((string) $this->set_code)) === 1;
+    }
+
+    public function isFillBlankPracticeSet(): bool
+    {
+        if ($this->hasFillBlankSetCode() || $this->isPerfection()) {
+            return true;
+        }
+
+        $questions = $this->relationLoaded('questions')
+            ? $this->questions
+            : $this->questions()->get(['id', 'type']);
+
+        if ($questions->isEmpty()) {
+            return false;
+        }
+
+        return $questions->every(fn (Question $question) => $question->isFillInBlank());
     }
 
     public function isExamPrep(): bool
@@ -185,7 +212,7 @@ class Worksheet extends Model
         return $this->hasMany(QuestionSetAudit::class);
     }
 
-    public function latestAudit(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function latestAudit(): HasOne
     {
         return $this->hasOne(QuestionSetAudit::class)->latestOfMany();
     }

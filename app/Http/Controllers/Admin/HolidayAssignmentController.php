@@ -8,10 +8,12 @@ use App\Models\Board;
 use App\Models\GradeLevel;
 use App\Models\HolidayAssignment;
 use App\Models\StudentEnrollment;
+use App\Models\MmwpCase;
 use App\Models\SyllabusChapter;
 use App\Models\SyllabusVersion;
 use App\Services\AdminGradeContext;
 use App\Services\HolidayAssignmentService;
+use App\Services\MmwpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -66,7 +68,7 @@ class HolidayAssignmentController extends Controller
             'selectedGrade' => $grade?->only(['id', 'name']),
             'activeYear' => $activeYear?->only(['id', 'name']),
             'boards' => Board::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
-            'chapters' => $this->chapterOptions($grade?->id),
+            'chapters' => $this->chapterOptions($grade?->id, $request->integer('board_id') ?: null),
             'students' => $this->studentOptions($grade?->id, $request->integer('board_id') ?: null),
             'worksheets' => [],
             'filters' => [
@@ -83,11 +85,34 @@ class HolidayAssignmentController extends Controller
             'syllabus_chapter_id' => ['required', 'integer', 'exists:syllabus_chapters,id'],
         ]);
 
+        $chapterId = (int) $validated['syllabus_chapter_id'];
+        $chapter = SyllabusChapter::query()->find($chapterId);
+
+        if ($chapter) {
+            app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
+        }
+
+        $worksheets = $this->holidayAssignments->publishedWorksheetsForChapter(
+            (int) $validated['grade_level_id'],
+            $chapterId,
+        );
+
+        $mmwpPublishedCases = $chapter
+            ? MmwpCase::query()
+                ->where('syllabus_chapter_id', $chapter->id)
+                ->where('status', MmwpCase::STATUS_PUBLISHED)
+                ->count()
+            : 0;
+
+        $mmwpWorksheetCount = collect($worksheets)->where('category', 'mmwp')->count();
+
         return response()->json([
-            'worksheets' => $this->holidayAssignments->publishedWorksheetsForChapter(
-                (int) $validated['grade_level_id'],
-                (int) $validated['syllabus_chapter_id'],
-            ),
+            'worksheets' => $worksheets,
+            'mmwp_published_cases' => $mmwpPublishedCases,
+            'mmwp_worksheet_count' => $mmwpWorksheetCount,
+            'mmwp_admin_url' => $chapter && route()->has('admin.mmwp.index')
+                ? route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
+                : null,
         ]);
     }
 
@@ -184,24 +209,44 @@ class HolidayAssignmentController extends Controller
     /**
      * @return list<array{id: int, label: string}>
      */
-    private function chapterOptions(?int $gradeLevelId): array
+    private function chapterOptions(?int $gradeLevelId, ?int $boardId = null): array
     {
         if (! $gradeLevelId) {
             return [];
         }
 
-        $versionIds = SyllabusVersion::query()
-            ->where('grade_level_id', $gradeLevelId)
-            ->pluck('id');
+        $versionQuery = SyllabusVersion::query()
+            ->with('board:id,code')
+            ->where('grade_level_id', $gradeLevelId);
+
+        if ($boardId) {
+            $versionQuery->where('board_id', $boardId);
+        }
+
+        $versions = $versionQuery->get(['id', 'board_id']);
+        $versionIds = $versions->pluck('id');
+        $boardCodes = $versions->keyBy('id')->map(fn (SyllabusVersion $version) => $version->board?->code);
+
+        if ($versionIds->isEmpty()) {
+            return [];
+        }
 
         return SyllabusChapter::query()
             ->whereIn('syllabus_version_id', $versionIds)
             ->orderBy('sort_order')
-            ->get(['id', 'name', 'chapter_number'])
-            ->map(fn (SyllabusChapter $ch) => [
-                'id' => $ch->id,
-                'label' => trim(($ch->chapter_number ? $ch->chapter_number.' — ' : '').$ch->name),
-            ])
+            ->get(['id', 'name', 'chapter_number', 'syllabus_version_id'])
+            ->map(function (SyllabusChapter $ch) use ($boardId, $boardCodes) {
+                $boardCode = $boardCodes[$ch->syllabus_version_id] ?? null;
+                $label = trim(($ch->chapter_number ? $ch->chapter_number.' — ' : '').$ch->name);
+                if (! $boardId && $boardCode) {
+                    $label .= ' ('.$boardCode.')';
+                }
+
+                return [
+                    'id' => $ch->id,
+                    'label' => $label,
+                ];
+            })
             ->values()
             ->all();
     }
