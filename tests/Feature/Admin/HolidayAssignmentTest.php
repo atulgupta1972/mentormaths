@@ -84,6 +84,52 @@ class HolidayAssignmentTest extends TestCase
             ->assertOk();
     }
 
+    public function test_worksheets_endpoint_returns_published_sets_for_chapter(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $year = AcademicYear::query()->create([
+            'name' => '2026-27',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2027-02-28',
+            'is_active' => true,
+        ]);
+        $board = Board::query()->create(['code' => 'CBSE', 'name' => 'CBSE', 'is_active' => true]);
+        $grade = GradeLevel::query()->create(['name' => 'Class 5', 'sort_order' => 5, 'is_active' => true]);
+        $subject = Subject::query()->create(['code' => 'MATHS', 'name' => 'Mathematics']);
+        $syllabus = SyllabusVersion::query()->create([
+            'academic_year_id' => $year->id,
+            'grade_level_id' => $grade->id,
+            'board_id' => $board->id,
+            'subject_id' => $subject->id,
+        ]);
+        $chapter = SyllabusChapter::query()->create([
+            'syllabus_version_id' => $syllabus->id,
+            'chapter_number' => '4',
+            'name' => 'Fractions',
+            'sort_order' => 4,
+        ]);
+
+        Worksheet::query()->create([
+            'title' => 'Chapter test',
+            'set_number' => 1,
+            'set_code' => 'C5CBSE-CH04-M',
+            'tier' => PracticeSetTier::CHAPTER_TEST,
+            'scope' => PracticeSetScope::CHAPTER,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => Worksheet::STATUS_PUBLISHED,
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.holiday-assignments.worksheets', [
+                'grade_level_id' => $grade->id,
+                'syllabus_chapter_id' => $chapter->id,
+            ]))
+            ->assertOk()
+            ->assertJsonPath('worksheets.0.set_code', 'C5CBSE-CH04-M')
+            ->assertJsonPath('worksheets.0.category', 'chapter_test');
+    }
+
     public function test_published_worksheets_for_chapter_mark_mmwp_category(): void
     {
         $year = AcademicYear::query()->create([

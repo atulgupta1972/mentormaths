@@ -120,48 +120,57 @@ class ClassAssignmentService
             ->orderBy('sort_order')
             ->get(['id', 'chapter_number', 'name', 'sort_order']);
 
-        return $chapters->map(function (SyllabusChapter $chapter) use ($viewingGrade) {
-            $topicSets = Worksheet::query()
-                ->where('status', Worksheet::STATUS_PUBLISHED)
-                ->where('scope', PracticeSetScope::TOPIC)
-                ->whereHas('topic', fn ($query) => $query->where('syllabus_chapter_id', $chapter->id))
-                ->with('topic:id,name')
-                ->withCount('questions')
-                ->orderBy('set_number')
-                ->get()
-                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Practice', $viewingGrade))
-                ->values()
-                ->all();
+        return $chapters
+            ->map(fn (SyllabusChapter $chapter) => $this->assignableChapterBlock($chapter, $viewingGrade))
+            ->values()
+            ->all();
+    }
 
-            $chapterScopeSets = Worksheet::query()
-                ->where('status', Worksheet::STATUS_PUBLISHED)
-                ->where('scope', PracticeSetScope::CHAPTER)
-                ->where('syllabus_chapter_id', $chapter->id)
-                ->withCount('questions')
-                ->orderBy('set_number')
-                ->get();
+    /**
+     * @return array<string, mixed>
+     */
+    private function assignableChapterBlock(SyllabusChapter $chapter, ?GradeLevel $viewingGrade): array
+    {
+        $topicSets = Worksheet::query()
+            ->where('status', Worksheet::STATUS_PUBLISHED)
+            ->where('scope', PracticeSetScope::TOPIC)
+            ->whereHas('topic', fn ($query) => $query->where('syllabus_chapter_id', $chapter->id))
+            ->with('topic:id,name')
+            ->withCount('questions')
+            ->orderBy('set_number')
+            ->get()
+            ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Practice', $viewingGrade))
+            ->values()
+            ->all();
 
-            $mmwpSets = $chapterScopeSets
-                ->filter(fn (Worksheet $set) => $set->isMmwp())
-                ->sortBy(fn (Worksheet $set) => (int) ($set->mmwp_test_number ?: 1))
-                ->values()
-                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'MMWP', $viewingGrade))
-                ->all();
+        $chapterScopeSets = Worksheet::query()
+            ->where('status', Worksheet::STATUS_PUBLISHED)
+            ->where('scope', PracticeSetScope::CHAPTER)
+            ->where('syllabus_chapter_id', $chapter->id)
+            ->withCount('questions')
+            ->orderBy('set_number')
+            ->get();
 
-            $chapterTests = $chapterScopeSets
-                ->reject(fn (Worksheet $set) => $set->isMmwp())
-                ->values()
-                ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Test', $viewingGrade))
-                ->all();
+        $mmwpSets = $chapterScopeSets
+            ->filter(fn (Worksheet $set) => $set->isMmwp())
+            ->sortBy(fn (Worksheet $set) => (int) ($set->mmwp_test_number ?: 1))
+            ->values()
+            ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'MMWP', $viewingGrade))
+            ->all();
 
-            return [
-                'chapter_id' => $chapter->id,
-                'chapter_label' => ExamPlanService::chapterLabel($chapter),
-                'topic_sets' => $topicSets,
-                'mmwp_sets' => $mmwpSets,
-                'chapter_tests' => $chapterTests,
-            ];
-        })->values()->all();
+        $chapterTests = $chapterScopeSets
+            ->reject(fn (Worksheet $set) => $set->isMmwp())
+            ->values()
+            ->map(fn (Worksheet $set) => $this->worksheetSummary($set, 'Test', $viewingGrade))
+            ->all();
+
+        return [
+            'chapter_id' => $chapter->id,
+            'chapter_label' => ExamPlanService::chapterLabel($chapter),
+            'topic_sets' => $topicSets,
+            'mmwp_sets' => $mmwpSets,
+            'chapter_tests' => $chapterTests,
+        ];
     }
 
     /**
@@ -172,17 +181,9 @@ class ClassAssignmentService
     public function holidayWorksheetOptionsForChapter(SyllabusChapter $chapter): array
     {
         $chapter->loadMissing(['syllabusVersion.gradeLevel']);
-        $version = $chapter->syllabusVersion;
+        $viewingGrade = $chapter->syllabusVersion?->gradeLevel;
 
-        if (! $version) {
-            return [];
-        }
-
-        $block = collect($this->assignableChapters($version))->firstWhere('chapter_id', $chapter->id);
-
-        if (! $block) {
-            return [];
-        }
+        $block = $this->assignableChapterBlock($chapter, $viewingGrade);
 
         $rows = [];
 

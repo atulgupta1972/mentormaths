@@ -46,6 +46,14 @@ const form = useForm({
 
 const flashError = computed(() => page.props.flash?.error);
 
+const worksheetsEndpoint = () => {
+    if (typeof route === 'function' && route().has('admin.holiday-assignments.worksheets')) {
+        return route('admin.holiday-assignments.worksheets');
+    }
+
+    return '/admin/holiday-assignments/worksheets';
+};
+
 const worksheetGroups = computed(() => {
     const practice = [];
     const mmwp = [];
@@ -83,7 +91,7 @@ const loadWorksheets = async () => {
     worksheetLoadError.value = '';
 
     try {
-        const { data } = await axios.get(route('admin.holiday-assignments.worksheets'), {
+        const { data } = await axios.get(worksheetsEndpoint(), {
             params: {
                 grade_level_id: props.selectedGrade.id,
                 syllabus_chapter_id: chapterId.value,
@@ -97,11 +105,21 @@ const loadWorksheets = async () => {
             admin_url: data.mmwp_admin_url ?? null,
         };
         chapterYearMismatch.value = Boolean(data.chapter_year_mismatch);
-    } catch {
+    } catch (error) {
         worksheets.value = [];
         mmwpMeta.value = { published_cases: 0, worksheet_count: 0, admin_url: null };
         chapterYearMismatch.value = false;
-        worksheetLoadError.value = 'Could not load published sets. Refresh the page or sign in again.';
+
+        const status = error?.response?.status;
+        if (status === 422) {
+            worksheetLoadError.value = 'Invalid class or chapter. Re-select board and chapter.';
+        } else if (status === 403) {
+            worksheetLoadError.value = 'You do not have permission to load sets.';
+        } else if (status >= 500) {
+            worksheetLoadError.value = 'Server error while loading sets. Try again in a moment.';
+        } else {
+            worksheetLoadError.value = 'Could not load published sets. Refresh the page or sign in again.';
+        }
     } finally {
         loadingWorksheets.value = false;
     }

@@ -17,6 +17,7 @@ use App\Services\MmwpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -89,7 +90,14 @@ class HolidayAssignmentController extends Controller
         $chapter = SyllabusChapter::query()->with('syllabusVersion')->find($chapterId);
 
         if ($chapter) {
-            app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
+            try {
+                app(MmwpService::class)->syncChapterTests($chapter, $request->user()?->id);
+            } catch (\Throwable $exception) {
+                Log::warning('holiday-assignments.worksheets: MMWP sync failed', [
+                    'syllabus_chapter_id' => $chapter->id,
+                    'message' => $exception->getMessage(),
+                ]);
+            }
         }
 
         $worksheets = $this->holidayAssignments->publishedWorksheetsForChapter(
@@ -114,8 +122,8 @@ class HolidayAssignmentController extends Controller
             'worksheets' => $worksheets,
             'mmwp_published_cases' => $mmwpPublishedCases,
             'mmwp_worksheet_count' => $mmwpWorksheetCount,
-            'mmwp_admin_url' => $chapter && route()->has('admin.mmwp.index')
-                ? route('admin.mmwp.index', ['syllabus_chapter_id' => $chapter->id])
+            'mmwp_admin_url' => $chapter
+                ? url('/admin/mmwp?syllabus_chapter_id='.$chapter->id)
                 : null,
             'chapter_year_mismatch' => $chapterYearMismatch,
         ]);
