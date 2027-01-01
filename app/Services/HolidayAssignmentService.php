@@ -214,25 +214,26 @@ class HolidayAssignmentService
             throw new \InvalidArgumentException('Set an active academic year first.');
         }
 
+        $table = (new StudentEnrollment)->getTable();
+
         $query = StudentEnrollment::query()
             ->with(['student:id,name,email,user_id'])
-            ->where('academic_year_id', $academicYearId)
-            ->where('grade_level_id', $gradeLevelId)
-            ->where('status', StudentEnrollment::STATUS_ACTIVE);
+            ->where("{$table}.academic_year_id", $academicYearId)
+            ->where("{$table}.grade_level_id", $gradeLevelId)
+            ->where("{$table}.status", StudentEnrollment::STATUS_ACTIVE);
 
         if ($boardId) {
-            $query->where('board_id', $boardId);
+            $query->where("{$table}.board_id", $boardId);
         }
 
         if ($studentEnrollmentIds !== null && $studentEnrollmentIds !== []) {
-            $query->whereIn('id', $studentEnrollmentIds);
+            $query->whereIn("{$table}.id", $studentEnrollmentIds);
         }
 
         return $query
-            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
-            ->orderBy('students.name')
-            ->select('student_enrollments.*')
-            ->get();
+            ->get()
+            ->sortBy(fn (StudentEnrollment $enrollment) => mb_strtolower($enrollment->student?->name ?? 'zzz'))
+            ->values();
     }
 
     /**

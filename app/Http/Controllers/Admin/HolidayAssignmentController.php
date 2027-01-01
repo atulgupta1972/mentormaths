@@ -370,10 +370,9 @@ class HolidayAssignmentController extends Controller
         }
 
         return $query
-            ->join('students', 'students.id', '=', 'student_enrollments.student_id')
-            ->orderBy('students.name')
-            ->select('student_enrollments.*')
             ->get()
+            ->sortBy(fn (StudentEnrollment $enrollment) => mb_strtolower($enrollment->student?->name ?? 'zzz'))
+            ->values()
             ->map(fn (StudentEnrollment $enrollment) => [
                 'id' => $enrollment->id,
                 'name' => $enrollment->student?->name ?? 'Student',
