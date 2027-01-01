@@ -219,7 +219,7 @@ class HolidayAssignmentService
         $table = (new StudentEnrollment)->getTable();
 
         $query = StudentEnrollment::query()
-            ->with(['student:id,name,email,user_id'])
+            ->with(['student.coachingClassTeacher'])
             ->where("{$table}.academic_year_id", $academicYearId)
             ->where("{$table}.grade_level_id", $gradeLevelId)
             ->where("{$table}.status", StudentEnrollment::STATUS_ACTIVE);

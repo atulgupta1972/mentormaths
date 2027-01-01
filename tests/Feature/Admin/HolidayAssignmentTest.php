@@ -156,6 +156,82 @@ class HolidayAssignmentTest extends TestCase
             ->assertJsonPath('worksheets.0.category', 'chapter_test');
     }
 
+    public function test_holiday_create_queues_whatsapp_when_parent_notify_is_set(): void
+    {
+        config([
+            'whatsapp.enabled' => false,
+            'whatsapp.driver' => 'manual',
+        ]);
+
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $year = AcademicYear::query()->create([
+            'name' => '2026-27',
+            'starts_on' => '2026-03-01',
+            'ends_on' => '2027-02-28',
+            'is_active' => true,
+        ]);
+        $board = Board::query()->create(['code' => 'CBSE', 'name' => 'CBSE', 'is_active' => true]);
+        $grade = GradeLevel::query()->create(['name' => 'Class 7', 'sort_order' => 7, 'is_active' => true]);
+        $subject = Subject::query()->create(['code' => 'MATHS', 'name' => 'Mathematics']);
+        $syllabus = SyllabusVersion::query()->create([
+            'academic_year_id' => $year->id,
+            'grade_level_id' => $grade->id,
+            'board_id' => $board->id,
+            'subject_id' => $subject->id,
+        ]);
+        $chapter = SyllabusChapter::query()->create([
+            'syllabus_version_id' => $syllabus->id,
+            'name' => 'Working with Fractions',
+            'sort_order' => 1,
+        ]);
+
+        $student = Student::query()->create([
+            'name' => 'Notify Test',
+            'parent2_name' => 'Neeru',
+            'parent2_mobile' => '9212689124',
+            'notify_parent2_mobile' => true,
+            'school_name' => 'School',
+        ]);
+
+        StudentEnrollment::query()->create([
+            'student_id' => $student->id,
+            'academic_year_id' => $year->id,
+            'board_id' => $board->id,
+            'grade_level_id' => $grade->id,
+            'school_name' => 'School',
+            'status' => StudentEnrollment::STATUS_ACTIVE,
+        ]);
+
+        $worksheet = Worksheet::query()->create([
+            'title' => 'Chapter test',
+            'set_number' => 1,
+            'set_code' => 'T731',
+            'tier' => PracticeSetTier::CHAPTER_TEST,
+            'scope' => PracticeSetScope::CHAPTER,
+            'syllabus_chapter_id' => $chapter->id,
+            'status' => Worksheet::STATUS_PUBLISHED,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.holiday-assignments.store'), [
+                'code' => 'HA-77',
+                'grade_level_id' => $grade->id,
+                'board_id' => $board->id,
+                'syllabus_chapter_id' => $chapter->id,
+                'worksheet_ids' => [$worksheet->id],
+                'due_date' => now()->addWeek()->toDateString(),
+                'send_whatsapp' => true,
+            ])
+            ->assertRedirect(route('admin.holiday-assignments.index'))
+            ->assertSessionHas('whatsapp_notifications');
+
+        $notifications = session('whatsapp_notifications');
+        $this->assertIsArray($notifications);
+        $this->assertNotEmpty($notifications);
+        $this->assertStringContainsString('9212689124', (string) ($notifications[0]['mobile'] ?? ''));
+    }
+
     public function test_admin_can_create_holiday_assignment_for_whole_class(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
