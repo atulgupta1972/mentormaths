@@ -14,10 +14,12 @@ use App\Models\SyllabusVersion;
 use App\Services\AdminGradeContext;
 use App\Services\HolidayAssignmentService;
 use App\Services\MmwpService;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -63,15 +65,17 @@ class HolidayAssignmentController extends Controller
     {
         $grade = $this->gradeContext->resolve($request);
         $activeYear = AcademicYear::active();
+        $databaseReady = $this->holidayAssignmentSchemaReady();
 
         return Inertia::render('Admin/HolidayAssignments/Create', [
-            'suggestedCode' => $this->holidayAssignments->nextCode(),
+            'suggestedCode' => $databaseReady ? $this->holidayAssignments->nextCode() : 'HA-01',
             'selectedGrade' => $grade?->only(['id', 'name']),
             'activeYear' => $activeYear?->only(['id', 'name']),
             'boards' => Board::query()->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name']),
             'chapters' => $this->chapterOptions($grade?->id, $request->integer('board_id') ?: null),
             'students' => $this->studentOptions($grade?->id, $request->integer('board_id') ?: null),
             'worksheets' => [],
+            'databaseReady' => $databaseReady,
             'filters' => [
                 'board_id' => $request->integer('board_id') ?: null,
                 'syllabus_chapter_id' => $request->integer('syllabus_chapter_id') ?: null,
@@ -152,6 +156,13 @@ class HolidayAssignmentController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        if (! $this->holidayAssignmentSchemaReady()) {
+            return back()->withInput()->with(
+                'error',
+                'Holiday assignment tables are not installed. On the server run: php artisan migrate --force',
+            );
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:32', Rule::unique('holiday_assignments', 'code')],
             'title' => ['nullable', 'string', 'max:255'],
@@ -189,16 +200,25 @@ class HolidayAssignmentController extends Controller
             );
         } catch (\InvalidArgumentException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (QueryException $e) {
+            Log::error('holiday-assignments.store database error', [
+                'message' => $e->getMessage(),
+                'code' => $validated['code'] ?? null,
+                'user_id' => $request->user()?->id,
+            ]);
+
+            return back()->withInput()->with('error', $this->friendlyDatabaseError($e));
         } catch (\Throwable $e) {
             Log::error('holiday-assignments.store failed', [
                 'message' => $e->getMessage(),
+                'exception' => $e::class,
                 'code' => $validated['code'] ?? null,
                 'user_id' => $request->user()?->id,
             ]);
 
             return back()->withInput()->with(
                 'error',
-                'Could not create the holiday assignment. If this persists, run migrations on the server and check storage/logs/laravel.log.',
+                'Could not create the holiday assignment. Check storage/logs/laravel.log on the server for the exact error.',
             );
         }
 
@@ -299,6 +319,34 @@ class HolidayAssignmentController extends Controller
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * @return list<array{id: int, name: string, board_code: ?string}>
+     */
+    private function holidayAssignmentSchemaReady(): bool
+    {
+        return Schema::hasTable('holiday_assignments')
+            && Schema::hasTable('holiday_assignment_worksheets')
+            && Schema::hasTable('holiday_assignment_recipients')
+            && Schema::hasTable('holiday_assignment_links');
+    }
+
+    private function friendlyDatabaseError(QueryException $exception): string
+    {
+        $message = strtolower($exception->getMessage());
+
+        if (! $this->holidayAssignmentSchemaReady()
+            || str_contains($message, 'holiday_assignment')
+            || str_contains($message, "doesn't exist")) {
+            return 'Holiday assignment tables are missing or outdated on this server. Run: php artisan migrate --force';
+        }
+
+        if (str_contains($message, 'duplicate') && str_contains($message, 'code')) {
+            return 'That HA code is already used. Refresh the page for the next code (e.g. HA-02) and try again.';
+        }
+
+        return 'A database error stopped this save. Run php artisan migrate --force if needed, then check storage/logs/laravel.log.';
     }
 
     /**

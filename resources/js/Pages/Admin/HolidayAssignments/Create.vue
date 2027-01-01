@@ -17,6 +17,7 @@ const props = defineProps({
     chapters: { type: Array, default: () => [] },
     students: { type: Array, default: () => [] },
     filters: { type: Object, default: () => ({}) },
+    databaseReady: { type: Boolean, default: true },
 });
 
 const page = usePage();
@@ -212,6 +213,10 @@ const selectAllStudents = () => {
 };
 
 const submit = () => {
+    if (!props.databaseReady) {
+        return;
+    }
+
     if (!props.selectedGrade?.id) {
         return;
     }
@@ -252,12 +257,20 @@ const submit = () => {
                     {{ flashError }}
                 </div>
 
+                <div
+                    v-if="!databaseReady"
+                    class="rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-950"
+                >
+                    Holiday assignment database tables are not installed on this server.
+                    Run <code class="rounded bg-rose-100 px-1">php artisan migrate --force</code> on production, then reload this page.
+                </div>
+
                 <div v-if="!selectedGrade" class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                     Choose a class from the header selector, then return here.
                 </div>
 
                 <form
-                    v-else
+                    v-else-if="databaseReady"
                     class="space-y-8 rounded-lg bg-white p-6 shadow ring-1 ring-gray-200"
                     @submit.prevent="submit"
                 >
